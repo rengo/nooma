@@ -14,21 +14,25 @@ import (
 )
 
 // followReminder makes an event unit's armed triggers follow a corrected
-// event_at (doc 02 §5 step 4, I29): prospection.Follow decides, by the
+// event_at, and an asked unit's follow its corrected instant whatever its type
+// (followAsked, D9) (doc 02 §5 step 4, I29): prospection.Follow decides, by the
 // functions a fresh capture arms with, and each move, creation or expiry
 // writes its change-shaped decision row before its trigger write —
 // ADR-0016's order, applied to the reminder. A due_at edit, or a unit of
 // any other type, moves no trigger: nothing a unit-keeping capture arms
-// is about either. What every armed reminder SAYS, though, follows the
+// is about either, unless the user asked to be reminded of it. What every armed reminder SAYS, though, follows the
 // unit's text and title whatever its type, whether or not a date moved:
 // a reminder moved with the date takes the unit's text as it is now
 // (moveReminder, sayBody), and a wording or title edit with no moved date
 // rewrites the rest (retextReminders). Both compare with the text now, not
 // the text before, so a retried correction repairs a row a failed step
 // left stale.
-func (r correctionRunner) followReminder(ctx context.Context, target unit.Unit, plan []correction.Edit, interruptLevel *float64, now time.Time) error {
+//
+// dayOnly is whether the correction's instant is a bare date, as its reading
+// said so: a stored instant at local midnight is not told apart from it.
+func (r correctionRunner) followReminder(ctx context.Context, target unit.Unit, plan []correction.Edit, interruptLevel *float64, dayOnly bool, now time.Time) error {
 	var eventAt time.Time
-	moved := false
+	moved, dateMoved := false, false
 	// What the armed reminders say follows what the unit will say: its title
 	// after the edits, else its content.
 	changed := target
@@ -38,7 +42,10 @@ func (r correctionRunner) followReminder(ctx context.Context, target unit.Unit, 
 	}
 	for _, e := range plan {
 		if v, ok := e.EventAt(); ok {
-			eventAt, moved = v, true
+			eventAt, moved, dateMoved = v, true, true
+		}
+		if _, ok := e.DueAt(); ok {
+			dateMoved = true
 		}
 		// New leads re-plan the event at its instant as moving it does (I40).
 		if v, ok := e.ReminderLeads(); ok {
@@ -54,6 +61,10 @@ func (r correctionRunner) followReminder(ctx context.Context, target unit.Unit, 
 		}
 	}
 	body := shownText(changed)
+	// An asked unit's reminder follows its instant, whichever field holds it.
+	if at, asked := askedAt(edited(target, plan)); target.RemindMe && dateMoved && asked {
+		return r.followAsked(ctx, target, at, body, changed.ReminderLeads, interruptLevel, dayOnly, now)
+	}
 	if target.Type != unit.TypeEvent || !moved {
 		// Nothing is re-planned (a task or a due_at has no lead to follow), but what
 		// an armed reminder says when its unit cannot be read later must still be
@@ -83,6 +94,34 @@ func (r correctionRunner) followReminder(ctx context.Context, target unit.Unit, 
 	// A moved reminder says what the unit says now, whatever it said before: a
 	// retry after a failed step finds the unit already holding the new text.
 	return w.apply(ctx, target, f, byID, eventAt, body, true, now)
+}
+
+// followAsked is the asked unit's reminders after its instant moved to at: what
+// a capture of the same request would arm there, the live ones carried onto it
+// (prospection.FollowAsked). A unit with no reminder row of any kind has had
+// nothing armed, rung or put off, so it is armed as a capture would, at once
+// when its lead is behind (I29, prospection.FirstAsked); one that had a
+// reminder never gets one at once from a correction.
+func (r correctionRunner) followAsked(ctx context.Context, target unit.Unit, at time.Time, body string, leads []int, interruptLevel *float64, dayOnly bool, now time.Time) error {
+	armed, err := r.triggers.ArmedForUnit(ctx, target.ID)
+	if err != nil {
+		return fmt.Errorf("correction: read reminders of unit %q: %w", target.ID, err)
+	}
+	live, byID := liveSet(armed)
+	prefs := reminderPrefs(ctx, r.config).WithEventLeads(leads)
+	event := target.Type == unit.TypeEvent
+	f := prospection.FollowAsked(at, event, dayOnly, live, nil, prefs, interruptLevel, now, now)
+	if len(armed) == 0 {
+		oneShots, err := r.triggers.OneShotForUnit(ctx, target.ID)
+		if err != nil {
+			return fmt.Errorf("correction: read the reminders of unit %q at every status: %w", target.ID, err)
+		}
+		if len(oneShots) == 0 {
+			f = prospection.FirstAsked(at, event, dayOnly, prefs, interruptLevel, now, now)
+		}
+	}
+	w := reminderSet{triggers: r.triggers, log: r.log, ids: r.ids, cause: correctionCause()}
+	return w.apply(ctx, target, f, byID, at, body, true, now)
 }
 
 // retextCause is why a reminder's text is rewritten: the action its row carries and

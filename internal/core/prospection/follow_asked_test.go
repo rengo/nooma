@@ -119,3 +119,26 @@ func TestFollowAsked_ARecurringReminderStaysRecurring(t *testing.T) {
 		t.Errorf("plan = %+v, want the daily reminder re-anchored at 22:00, next at %v", p, moved)
 	}
 }
+
+// TestFirstAsked: an asked unit with no reminder at any status is armed, when its
+// instant is corrected, as a capture of the request would be, at once when its
+// lead is behind and refused when too little is left (I29, D9). FollowAsked, for a
+// unit that had one, plans nothing at once.
+func TestFirstAsked(t *testing.T) {
+	prefs, now := DefaultReminderPrefs(), followAskedAt(22, 10, 42)
+	f := FirstAsked(followAskedAt(22, 10, 50), false, false, prefs, nil, now, now)
+	if len(f.Plans) != 1 || f.Plans[0].What != ArmTrigger || !f.Plans[0].Immediate || !f.Plans[0].Asked || !f.Plans[0].FireAt.Equal(now) ||
+		f.Carry[0] != "" || len(f.Expire) != 0 {
+		t.Errorf("first arming = %+v, want one created asked reminder at once", f)
+	}
+	if f := FirstAsked(followAskedAt(22, 10, 48), false, false, prefs, nil, now, now); f.Plans[0].What != ArmNothing || f.Plans[0].Why != RefusalTooLate {
+		t.Errorf("six minutes left = %+v, want too_late", f.Plans[0])
+	}
+	if f := FirstAsked(followAskedAt(22, 10, 30), false, false, prefs, nil, now, now); f.Plans[0].Why != RefusalAlreadyPast {
+		t.Errorf("a past instant = %+v, want already_past", f.Plans[0])
+	}
+	// The same instant for a unit that had a reminder plans nothing at once.
+	if f := FollowAsked(followAskedAt(22, 10, 50), false, false, nil, nil, prefs, nil, now, now); f.Plans[0].What != ArmNothing {
+		t.Errorf("a re-plan = %+v, want nothing at once", f.Plans[0])
+	}
+}

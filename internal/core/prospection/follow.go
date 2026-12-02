@@ -98,6 +98,17 @@ func FollowAsked(at time.Time, event, dayOnly bool, live []Live, sent []Sent, pr
 	return carryOnto(plans, live, now)
 }
 
+// FirstAsked is FollowAsked for an asked unit that has no reminder row at any
+// status: its instant is corrected before anything was ever armed (a request
+// refused as past or too late, or an instant that was missing), so nothing of it
+// was rung or put off, and it is armed as a capture of the request would be, at
+// once when its lead is behind (I29, D9). One that already had a reminder never
+// gets one at once from a correction (FollowAsked).
+func FirstAsked(at time.Time, event, dayOnly bool, prefs ReminderPrefs, interruptLevel *float64, told, now time.Time) Following {
+	plans, _ := askedReminders(at, event, dayOnly, prefs, told, now, ResolveInterrupt(interruptLevel), nil)
+	return Following{Plans: plans, Carry: make([]string, len(plans))}
+}
+
 // followRecurring is what a unit with a live recurring trigger follows to: that
 // trigger, carried and re-anchored at eventAt by its own rule, as a capture
 // arms it (recurringTrigger). false when no live trigger recurs.

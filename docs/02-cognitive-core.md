@@ -1251,8 +1251,20 @@ command, it is answered once.
        new one-shot date is already past, every armed trigger expires and none is created —
        `expired` is §7's status for a trigger that will not fire, so cancelling deletes nothing
        and needs no new status. A trigger that already fired is history and is left alone. A
-       `due_at` correction moves no trigger: nothing a unit-keeping capture arms is about
-       `due_at`. Each move, creation and expiry writes its own row — `correction.reminder.moved`,
+       `due_at` correction moves no trigger of a unit nobody asked about: nothing a
+       unit-keeping capture arms is about `due_at`. **An asked reminder follows its instant**
+       ([ADR-0031](adr/0031-reminders-the-user-asks-for.md)): when the unit has `remind_me`, a
+       correction of the instant it is reminded about (§7 "An asked reminder": a task's `due_at`
+       as much as an event's `event_at`) leaves it the armed reminders a capture of that instant
+       arms, decided by `prospection.FollowAsked` with the same carry, move and expiry rules, and
+       a day alone read from the correction's own bare date (never from a midnight, so "no, el
+       viernes" is Friday at the date-only time, not Thursday at 23:45). **A unit that never had a
+       reminder row, at any status, may be armed at once by its first correction** (`prospection.FirstAsked`):
+       a request refused as past or too late at capture is armed, when the corrected instant is
+       ahead, as the capture would have, at once when its lead is behind and refused `too_late` by
+       the same margin. One that had a reminder, rung or not, never gets one at once from a
+       correction. The due scan reads the instant an asked unit now holds, so a reminder armed for
+       the old one is held and re-planned, never sent at its old time. Each move, creation and expiry writes its own row — `correction.reminder.moved`,
        `.armed`, `.cancelled` — before its write, change-shaped (`previous`/`next`) so
        `/ui/activity` shows it; if that row fails, the trigger is not touched. A move that changes
        nothing visible (`fire_at` to the second, text, `lead_minutes`, anchor) writes neither row
