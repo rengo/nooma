@@ -136,20 +136,37 @@ func (r correctionRunner) followAsked(ctx context.Context, target unit.Unit, at 
 	if err := w.apply(ctx, target, f, byID, at, body, true, now); err != nil {
 		return nil, err
 	}
-	return askedRing(f, now), nil
+	return askedRing(f, leads, event, now), nil
 }
 
-// askedRing is when the asked reminder of f rings, in the user's zone (now's): the
-// first of its plans that arms one, nil when it arms nothing (its time is past,
-// or every moment before it is the night). The plan, not the row, is what is
-// said: a move that changed nothing wrote nothing and still rings there.
-func askedRing(f prospection.Following, now time.Time) *Ring {
+// askedRing is every reminder f arms for an asked unit, in the user's zone (now's),
+// earliest first (the plans are in firing order): the asked ring and, for an
+// event, the leads beside it, so the
+// reply names the set the unit really has and not one ring of it. nil when f arms
+// no asked reminder (its time is past, or every moment before it is the night). The
+// plans, not the rows, are what is said: a move that changed nothing wrote nothing
+// and still rings there. A recurring reminder's plan is not an asked one, so a
+// moved asked recurring reminder says no ring: it rings at the instant named.
+// About is in the user's zone because the reply counts days in it; the phrase set
+// reads each ring in its own.
+func askedRing(f prospection.Following, ownLeads []int, event bool, now time.Time) *Ring {
+	var arms []prospection.Plan
+	asked, dayOnly := false, false
 	for _, p := range f.Plans {
-		if p.Asked && p.What != prospection.ArmNothing {
-			return &Ring{At: p.FireAt.In(now.Location()), DayOnly: p.DayOnly, Immediate: p.Immediate}
+		if p.What != prospection.ArmNothing {
+			arms = append(arms, p)
+			asked, dayOnly = asked || p.Asked, dayOnly || p.DayOnly
 		}
 	}
-	return nil
+	if !asked {
+		return nil
+	}
+	ring := &Ring{At: arms[0].FireAt, About: arms[0].About.In(now.Location()),
+		DayOnly: dayOnly, Immediate: arms[0].Immediate, OwnLeads: ownLeads, Event: event}
+	for _, p := range arms[1:] {
+		ring.Later = append(ring.Later, p.FireAt)
+	}
+	return ring
 }
 
 // latestWasDayOnly is whether the unit's latest reminder was set for a day alone.

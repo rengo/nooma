@@ -1128,17 +1128,24 @@ command, it is answered once.
      that finds the unit already saying it, "Ya decía eso, así que no cambié nada.". All of
      it is built by code from the correction's facts (§5 step 2, ADR-0064); a day is said as
      the capture reply says it, and a clock as `phrase.Clock` does.
-     **A moved or newly armed asked reminder says when it now rings.** When the correction of
-     an asked unit's instant (§5 step 4) leaves it an asked reminder, the answer adds one sentence after the
-     move ("Listo, lo pasé para hoy a las 12:30. Te aviso a las 12:15."; "Done, I moved it to
-     today at 12:30. I'll remind you at 12:15."): the hour alone on the day it is said, the day
-     and hour on another ("Te aviso mañana a las 10:45."), the day alone for a day alone ("Te
-     aviso el viernes 23 de octubre."), and "ahora mismo" / "right away" for the first arming
-     of a refused request, armed at once. It is the asked plan `prospection.FollowAsked` (or
-     `FirstAsked`) decided, never a re-derived instant (`phrase.Set.RingsAt`, from the
-     existing `RemindYou` frame, so it has no new wording). A correction that leaves no asked
-     reminder, or a unit nobody asked about, says nothing of one; a remind-me that moves the
-     item names its rings as ADR-0043 says and never this sentence beside them.
+     **A moved or newly armed asked reminder says when it now rings.** When the correction
+     of an asked unit's instant (§5 step 4) leaves it reminders, the answer adds, after the
+     move, a sentence naming them, built from the plans `prospection.FollowAsked` (or
+     `FirstAsked`) decided, never from a re-derived instant. An asked **task** has the one
+     asked reminder, said as when it rings ("Listo, lo pasé para hoy a las 12:30. Te aviso a
+     las 12:15."; "Done, I moved it to today at 12:30. I'll remind you at 12:15."): the hour
+     alone on the day it is said, the day and hour on another ("Te aviso mañana a las 10:45."),
+     a day alone at its date-only hour ("Te aviso el viernes 23 de octubre a las 9:00."), and
+     "ahora mismo" / "right away" for the first arming of a refused request, armed at once
+     (`phrase.Set.RingsAt`). An asked **event** has its leads beside the asked one, and the
+     answer names every ring it now has, once, as the capture reply names them ("Te aviso el
+     día anterior, unas horas antes y 15 minutos antes."; a day alone, "el día anterior y ese
+     día a las 9:00"), leads the message named as it named them ("Te aviso 15 minutos
+     antes."): that sentence is also the one that names the reminders of a correction that
+     sets the event's leads (below), so a move that sets them says its rings once. A correction that leaves no asked reminder, a unit nobody asked
+     about, and a moved asked **recurring** reminder (it rings at the instant named, and its
+     plan is not an asked one) say nothing of one; a remind-me that moves the item names its
+     rings as ADR-0043 says and never this sentence beside them.
      **A follow-up can set the event's own reminder leads** (I40,
      [ADR-0038](adr/0038-an-event-can-carry-its-own-reminder-leads.md)). Beside a chat
      `referent`, the classification may carry `reminder_leads_minutes`: every lead the message

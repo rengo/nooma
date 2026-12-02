@@ -270,9 +270,9 @@ type Correction struct {
 	Reminders []time.Time
 	// About is the event instant Reminders are before, in the user's zone.
 	About time.Time
-	// Rings is when the asked reminder of the unit this correction moved, or armed
-	// for the first time, now rings; nil when the unit is not asked or no ring is
-	// left. The reply says it (client ruling of 2026-12-02).
+	// Rings is when the asked unit this correction moved, or armed for the first
+	// time, now rings; nil when the unit is not asked or no ring is left. The reply
+	// says it (client ruling of 2026-12-02).
 	Rings *Ring
 	// Closed is the name (title, else content) of the task a chat follow-up
 	// said was done and that this capture closed (ADR-0040); empty otherwise.
@@ -294,12 +294,19 @@ type Correction struct {
 	Why AskReason
 }
 
-// Ring is when one asked reminder rings: At in the user's zone, whether it is
-// for a day alone (the day is said, not an hour) and whether it goes at once.
+// Ring is every reminder an asked unit has armed after a correction moved its
+// instant, in the user's zone: the earliest, At, and the Later ones, the instant
+// they are About, whether it is a day alone and whether the earliest goes at once.
+// An event carries its own leads beside the asked one, and the reply names them all
+// as a capture's does (Event, OwnLeads); a task has the asked one alone.
 type Ring struct {
 	At        time.Time
+	Later     []time.Time
+	About     time.Time
 	DayOnly   bool
 	Immediate bool
+	OwnLeads  []int
+	Event     bool
 }
 
 // ErrUnknownReferent reports a capture whose explicit referent names no
