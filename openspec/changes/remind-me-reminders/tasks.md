@@ -1,5 +1,10 @@
 # Tasks — remind-me-reminders, links 1, 1a, 1a′ and 2-4 (links 5-8: `tasks-repeating.md`)
 
+**Client scope ruling (2026-12-02):** links 3, 5, 6, 7 and 8 ship before 1.0; **link 4 (the
+Preferences row for the remind-me lead) is deferred until after 1.0.** Reconciled against main
+at b771eaf2 (v0.7.2) the same day: link 3 is built by its PR (below); `tasks-repeating.md` carries
+the reconciliation of links 5-8.
+
 Stacked to main (design §4). Strict TDD. **Apply gate:** every named RED test below is written
 and watched failing for the stated reason before its link's GREEN code. Zone in examples:
 America/Argentina/Buenos_Aires (-03:00) unless stated. A link measured over 400 is cut before it
@@ -14,8 +19,8 @@ opens.
 | 1a′ | ~260 | ~250 | Medium: recording format, `--record`, `doctor --reading`, the merge gate |
 | 1c | ~150 | ~300 | Medium: the digest, a fourth resolution, I39 |
 | 2 | ~350 | ~350 | Medium: migration, payload, gate, reply |
-| 3 | ~190 | ~230 | Medium: I29, I35 amendments |
-| 4 | ~110 | ~120 | Low |
+| 3 | measured in its PR (impl+docs ~140) | ~330 | Medium: I29, I35 amendments |
+| 4 | ~110 | ~120 | Low; **deferred until after 1.0 (client, 2026-12-02)** |
 
 Plan chain, 3 PRs: #350 (ADR-0033, proposal, spec); #356 (design, tasks); #357 (design-repeating,
 tasks-repeating).
@@ -141,21 +146,33 @@ decime «recordame»") and the 2.1b re-plan seams are dropped: the replay passes
 
 ## PR 3 — `feat/remind-me-follows` (D9)
 
-- [ ] 3.1 RED:
-  - `TestCorrectedAskedTaskOldRowIsNotSentAtItsOldTime`: an asked task 10:00 → 11:00 → nothing at 09:45; one row at 10:45 (the #343 `currentEvent` seam).
-  - `TestI36_AnAskedReminderFollowsItsInstant`: an asked task due 10:00, armed 09:45; "a las 11" → moved to 10:45, one `correction.reminder.moved`.
-  - `TestFollowKeepsDayOnlyAcrossDateCorrection`: "recordame el jueves" then "no, el viernes" → Friday 09:00 `day_only`, never Thursday 23:45 night-exempt (round 2, C3).
-  - `TestI29_FirstArmingOfAnAskedUnitMayBeAtOnce`: refused as past at capture; corrected to 2 minutes ahead → armed at once.
-  - `TestI29_SecondCorrectionNeverCreatesAtOnce`: a unit that had a trigger, every lead behind → nothing.
-  - `TestI36_UnaskedTaskDueAtEditMovesNothing`.
-  - `TestI35_ALeadChangeMovesAskedReminders`: 15 → 30 min → 09:30, `config.reminder.moved`.
-  - `TestI35_LeadOnlySaveReArms`; `TestI35_NoOpSaveTouchesNoAskedReminder`.
-  - `TestI35_LeadOnlySaveLeavesAskedDayOnlyAtDateOnlyAt`: an asked day-only reminder at 09:00; the lead goes 15 → 30 → still 09:00, not 23:30 the day before (item 8).
-  - `TestI35_DateOnlyAtSaveMovesAskedDayOnly`: 09:00 → 08:30 → moved to 08:30, `config.reminder.moved`.
-  - `TestCatchUpUsesTheAskedLeadSet` (if #339 link 4 is in).
-- [ ] 3.2 GREEN; I29 and I35 rows amended; doc 02 §5 step 4, §7; `make check-all`.
+Reconciled 2026-12-02 against b771eaf2. What main already held: `FollowAsked` and an asked
+**event's** reminder following its `event_at` (ADR-0031 D9, with #450 keeping a live recurrence);
+`CatchUpAsked` and `replanUnit` planning an asked unit through `askedAt`; `OneShotForUnit`. What
+was missing, and is this PR: an asked **task's** `due_at` correction moved nothing (the row rang at
+its old time), the gate read `event_at` only, the preference re-arm skipped every non-event and
+planned an asked event with `FollowSent`, which expired its asked ring, and the re-arm planned asked
+reminders at a lead of 0 because the save never carried the stored one. Stale in the old list: "2
+minutes ahead" (the margin is 7, so the first-arming test uses 8 minutes) and `TestCatchUpUsesTheAskedLeadSet` (landed with
+`CatchUpAsked`: `TestCatchUpAsked`, `TestI36_ARestartKeepsWhatTheUserAskedFor`).
 
-## PR 4 — `feat/remind-me-preference-ui`
+- [x] 3.1 RED, written and watched failing for the stated reason before the code:
+  - `TestI36_AnAskedReminderFollowsItsInstant` (covers `TestCorrectedAskedTaskOldRowIsNotSentAtItsOldTime`): the one row moved to 10:45, one `correction.reminder.moved`, nothing at 09:45, one push at 10:45.
+  - `TestI36_ADueDateMovedByAnyOtherPathIsNotRungAtItsOldTime` (the #343 `currentEvent` seam): a `due_at` changed where nothing followed it holds the old row as superseded and re-plans it.
+  - `TestI36_ADayCorrectionKeepsADayOnlyReminderAtTheDateOnlyHour` (`TestFollowKeepsDayOnlyAcrossDateCorrection`, C3): a day alone, and a named time corrected to a bare day, end Friday 09:00 `day_only`, read from the correction's bare date.
+  - `TestI29_FirstArmingOfAnAskedUnitMayBeAtOnce`; `TestI29_SecondCorrectionNeverCreatesAtOnce`; `TestI29_ACorrectionAfterTheReminderRangNeverRingsAtOnce`; L1 `TestFirstAsked`.
+  - `TestI36_UnaskedTaskDueAtEditMovesNothing` (a guard, green at once).
+  - I35, asked units: `TestI35_DateOnlyAtSaveMovesAskedDayOnly`, `TestI35_ASaveKeepsTheStoredRemindMeLead`, `TestI35_AnAskedEventKeepsItsAskedRingThroughASave`, `TestI35_ASaveThatDoesNotTouchAnAskedReminderMovesNothing` (= `TestI35_NoOpSaveTouchesNoAskedReminder`).
+  - L1 `TestFollowAsked_ALeadChangeMovesTheAskedRing`: the core half of the lead tests below.
+- [-] Moved to link 4 (deferred): `TestI35_ALeadChangeMovesAskedReminders`, `TestI35_LeadOnlySaveReArms` and `TestI35_LeadOnlySaveLeavesAskedDayOnlyAtDateOnlyAt`. The lead is no field of the Preferences form, so a save cannot change it until the row exists; the re-arm and the stored lead they exercise are in place.
+- [x] 3.2 GREEN: `prospection.FirstAsked`; `correctionRunner.followAsked` (any asked unit, a date edit of either field, the classification's day-only flag, first arming read from `OneShotForUnit`); `currentEvent` reads the asked instant; the preference re-arm covers asked units and `Save` carries the stored lead; I29, I35 rows amended; doc 02 §5 step 4, §7; `make check-all`.
+- Known edge, not touched (pre-existing): a recurring unit whose only row fired and waits for its answer has no armed row, so a correction of its date arms the ADR-0029 leads beside it; no port read shows a fired recurring row.
+- Link 6 inherits two arming paths this PR adds, `followAsked` and the asked branch of the preference re-arm: both must skip a stopped unit (`ErrUnitStopped`), and `TestEveryCreateCallerSkipsErrUnitStopped` must sweep them.
 
-- [ ] 4.1 RED: `TestSave_RemindMeLeadValidatedAndRecorded` (`config.updated` reads "15 minutes" → "30 minutes"); `TestPreferencesPage_RemindMeLeadRowErrorAndSaved`.
+## PR 4 — `feat/remind-me-preference-ui` — deferred until after 1.0 (client, 2026-12-02)
+
+Nothing in links 5-8 needs it: the lead is stored and used, and only its editing waits. It also
+takes the lead-only I35 tests moved from link 3.
+
+- [ ] 4.1 RED: `TestSave_RemindMeLeadValidatedAndRecorded` (`config.updated` reads "15 minutes" → "30 minutes"); `TestPreferencesPage_RemindMeLeadRowErrorAndSaved`; and the three I35 tests moved from link 3. `Save` must then put the lead in its `changed` set.
 - [ ] 4.2 GREEN; doc 07; `make check-all`.
