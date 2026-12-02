@@ -171,12 +171,13 @@ func (r correctionRunner) at(ctx context.Context, in CaptureInput, c classify.Cl
 	// repaired (I29), and it decides from what is armed now.
 	plan = correction.Changes(plan, *target)
 	if len(plan) == 0 {
-		if err := r.followReminder(ctx, *target, wanted, c.InterruptLevel, c, now); err != nil {
+		if _, err := r.followReminder(ctx, *target, wanted, c.InterruptLevel, c, now); err != nil {
 			return nil, err
 		}
 		return &Correction{UnitID: target.ID, Unchanged: true}, nil
 	}
-	if err := r.applyWithPreImage(ctx, *target, plan, ref, c.InterruptLevel, c, now); err != nil {
+	rings, err := r.applyWithPreImage(ctx, *target, plan, ref, c.InterruptLevel, c, now)
+	if err != nil {
 		return nil, err
 	}
 
@@ -191,7 +192,7 @@ func (r correctionRunner) at(ctx context.Context, in CaptureInput, c classify.Cl
 		}
 	}
 
-	out := &Correction{UnitID: target.ID}
+	out := &Correction{UnitID: target.ID, Rings: rings}
 	for _, e := range plan {
 		out.Fields = append(out.Fields, e.Field())
 		if v, ok := e.EventAt(); ok {
@@ -413,18 +414,22 @@ func (r correctionRunner) recordAmbiguousDecision(ctx context.Context, now time.
 // written. Repeating the correction repairs it: the plan is the same,
 // Follow decides from what is armed now, and the reminder's text is
 // rewritten from the trigger's own instant (followTriggerText).
-func (r correctionRunner) applyWithPreImage(ctx context.Context, target unit.Unit, plan []correction.Edit, ref referentSource, interruptLevel *float64, c classify.Classification, now time.Time) error {
+//
+// It returns when the asked reminder of a unit whose instant moved now rings
+// (followReminder), for the reply to say.
+func (r correctionRunner) applyWithPreImage(ctx context.Context, target unit.Unit, plan []correction.Edit, ref referentSource, interruptLevel *float64, c classify.Classification, now time.Time) (*Ring, error) {
 	decisionID, err := r.recordPreImage(ctx, target, plan, ref, now)
 	if err != nil {
-		return err // ADR-0016: the edit does not happen
+		return nil, err // ADR-0016: the edit does not happen
 	}
 	if err := r.dispatchEdits(ctx, target.ID, plan, now); err != nil {
-		return err // D6: no signal for a correction that did not land
+		return nil, err // D6: no signal for a correction that did not land
 	}
-	if err := r.followReminder(ctx, target, plan, interruptLevel, c, now); err != nil {
-		return err
+	rings, err := r.followReminder(ctx, target, plan, interruptLevel, c, now)
+	if err != nil {
+		return nil, err
 	}
-	return r.recordCorrectionSignal(ctx, target.ID, plan, decisionID, now)
+	return rings, r.recordCorrectionSignal(ctx, target.ID, plan, decisionID, now)
 }
 
 // recordPreImage writes ADR-0016's pre-image: one decision_log row

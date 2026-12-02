@@ -145,6 +145,8 @@ func RenderReply(result brain.CaptureResult) string {
 		}
 		switch {
 		case !slices.Contains(c.Fields, correction.FieldReminderLeads):
+		// An asked event's rings, leads included, are said once below.
+		case c.Rings != nil && c.Rings.Event:
 		case len(c.Reminders) == 0:
 			said = append(said, say.NoReminderLeft)
 		default:
@@ -159,6 +161,14 @@ func RenderReply(result brain.CaptureResult) string {
 			said = append(said, fmt.Sprintf(say.RemindYou, askedLeads(say, result)))
 		case result.ArmRefused != nil:
 			said = append(said, fmt.Sprintf(say.NotedNotSet, refusalReason(say, result.ArmRefused)))
+		// An asked reminder the correction moved, or armed for the first time,
+		// says when it now rings: the person asked to be reminded, and the time
+		// they corrected is not the time the reminder comes.
+		case c.Rings != nil && c.Rings.Event:
+			said = append(said, fmt.Sprintf(say.RemindYou, leadsSaid(say, result.At, c.Rings.About, c.Rings.At, c.Rings.Later,
+				c.Rings.Immediate, c.Rings.DayOnly, c.Rings.OwnLeads)))
+		case c.Rings != nil:
+			said = append(said, say.RingsAt(c.Rings.At, result.At, c.Rings.Immediate))
 		}
 		if len(said) == 0 {
 			return say.Corrected
@@ -268,15 +278,22 @@ func recallItem(u unit.Unit, zone *time.Location) phrase.Item {
 // named: a timed event has two (ADR-0029).
 func askedLeads(say phrase.Set, result brain.CaptureResult) string {
 	a := result.Armed
-	fires := append([]time.Time{a.FireAt}, a.Later...)
-	if dayOnly(a) {
-		return say.DayLeads(a.Immediate, result.At, a.About, fires...)
+	return leadsSaid(say, result.At, a.About, a.FireAt, a.Later, a.Immediate, dayOnly(a), a.OwnLeads)
+}
+
+// leadsSaid names every ring of one event, the earliest at first and the rest
+// later, as the capture reply names them (askedLeads) and a correction's does:
+// a day alone by its day and hour, leads the user named as they named them
+// (I44, ADR-0045), else relative to about.
+func leadsSaid(say phrase.Set, told, about, first time.Time, later []time.Time, immediate, day bool, own []int) string {
+	fires := append([]time.Time{first}, later...)
+	if day {
+		return say.DayLeads(immediate, told, about, fires...)
 	}
-	// Leads the message named are said as it named them (I44, ADR-0045).
-	if a.OwnLeads != nil && !a.Immediate {
-		return say.NamedLeads(a.About, a.OwnLeads, fires...)
+	if own != nil && !immediate {
+		return say.NamedLeads(about, own, fires...)
 	}
-	return say.Leads(a.Immediate, result.At, a.About, fires...)
+	return say.Leads(immediate, told, about, fires...)
 }
 
 // refusalReason renders why nothing was scheduled, in the person's

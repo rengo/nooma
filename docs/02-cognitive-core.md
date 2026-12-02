@@ -1128,6 +1128,24 @@ command, it is answered once.
      that finds the unit already saying it, "Ya decía eso, así que no cambié nada.". All of
      it is built by code from the correction's facts (§5 step 2, ADR-0064); a day is said as
      the capture reply says it, and a clock as `phrase.Clock` does.
+     **A moved or newly armed asked reminder says when it now rings.** When the correction
+     of an asked unit's instant (§5 step 4) leaves it reminders, the answer adds, after the
+     move, a sentence naming them, built from the plans `prospection.FollowAsked` (or
+     `FirstAsked`) decided, never from a re-derived instant. An asked **task** has the one
+     asked reminder, said as when it rings ("Listo, lo pasé para hoy a las 12:30. Te aviso a
+     las 12:15."; "Done, I moved it to today at 12:30. I'll remind you at 12:15."): the hour
+     alone on the day it is said, the day and hour on another ("Te aviso mañana a las 10:45."),
+     a day alone at its date-only hour ("Te aviso el viernes 23 de octubre a las 9:00."), and
+     "ahora mismo" / "right away" for the first arming of a refused request, armed at once
+     (`phrase.Set.RingsAt`). An asked **event** has its leads beside the asked one, and the
+     answer names every ring it now has, once, as the capture reply names them ("Te aviso el
+     día anterior, unas horas antes y 15 minutos antes."; a day alone, "el día anterior y ese
+     día a las 9:00"), leads the message named as it named them ("Te aviso 15 minutos
+     antes."): that sentence is also the one that names the reminders of a correction that
+     sets the event's leads (below), so a move that sets them says its rings once.
+     A correction that leaves no asked reminder, a unit nobody asked about, and a moved asked **recurring** reminder (it rings at the instant named, and its
+     plan is not an asked one) say nothing of one; a remind-me that moves the item names its
+     rings as ADR-0043 says and never this sentence beside them.
      **A follow-up can set the event's own reminder leads** (I40,
      [ADR-0038](adr/0038-an-event-can-carry-its-own-reminder-leads.md)). Beside a chat
      `referent`, the classification may carry `reminder_leads_minutes`: every lead the message
@@ -1261,8 +1279,12 @@ command, it is answered once.
        viernes" is Friday at the date-only time, not Thursday at 23:45). A midnight timestamp is
        still a day alone when the unit's latest reminder, at any status (one that already rang
        included, the usual moment for that correction), is `day_only`; any other time of day,
-       or a unit whose latest reminder is timed, is a time. The flag read is the one of the
-       field the reminder is about). **A unit that never had a
+       or a unit whose latest reminder is timed, is a time. The latest reminder is one of the
+       armed ones when any is armed, whatever an expired one would have fired after them;
+       otherwise the one that fires last at any status. A unit that never had a reminder has
+       none to say it was a day, so a midnight timestamp is a time for it, reminded at 23:45
+       the evening before; a bare date is the way to a day alone. The flag read is the one of
+       the field the reminder is about. **A unit that never had a
        reminder row, at any status, may be armed at once by its first correction**
        (`prospection.FirstAsked`):
        a request refused as past or too late at capture is armed, when the corrected instant is
@@ -1892,7 +1914,8 @@ have N nudges; a pattern watcher does not hang off any unit):
   them, since the user named them, but none is sent at once on the told day: a behind one, or
   one the night pulled to now, is dropped as ADR-0039 drops it (ADR-0045); `NULL` follows the
   preferences. A change of preference
-  re-arms every armed one-shot reminder of an event still ahead, through the decision a correction uses (`prospection.Follow`), and of an asked unit of any
+  re-arms every armed one-shot reminder of an event still ahead, through the decision a
+  correction uses (`prospection.Follow`), and of an asked unit of any
   type with its instant ahead (`prospection.FollowAsked`: the asked
   reminder is carried beside the leads, not taken for a surplus one, at the remind-me lead in
   force, and a day alone is read from its armed rows' `day_only`, so the date-only time moves it

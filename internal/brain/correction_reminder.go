@@ -30,7 +30,9 @@ import (
 // left stale.
 //
 // c is the correction's reading, which says whether its instant is a bare date.
-func (r correctionRunner) followReminder(ctx context.Context, target unit.Unit, plan []correction.Edit, interruptLevel *float64, c classify.Classification, now time.Time) error {
+// It returns when the asked reminder of a unit whose instant moved now rings, for
+// the reply to say (followAsked), and nil for every other path.
+func (r correctionRunner) followReminder(ctx context.Context, target unit.Unit, plan []correction.Edit, interruptLevel *float64, c classify.Classification, now time.Time) (*Ring, error) {
 	var eventAt time.Time
 	moved, dateMoved := false, false
 	// What the armed reminders say follows what the unit will say: its title
@@ -75,14 +77,14 @@ func (r correctionRunner) followReminder(ctx context.Context, target unit.Unit, 
 		// the unit already holds (a retry) reaches here too, which is how a row a
 		// failed step left stale is repaired.
 		if editsWhatTheUnitSays {
-			return r.retextReminders(ctx, target, body, now, retextAfterCorrection())
+			return nil, r.retextReminders(ctx, target, body, now, retextAfterCorrection())
 		}
-		return nil
+		return nil, nil
 	}
 
 	armed, err := r.triggers.ArmedForUnit(ctx, target.ID)
 	if err != nil {
-		return fmt.Errorf("correction: read reminders of unit %q: %w", target.ID, err)
+		return nil, fmt.Errorf("correction: read reminders of unit %q: %w", target.ID, err)
 	}
 	live, byID := liveSet(armed)
 	prefs := reminderPrefs(ctx, r.config).WithEventLeads(changed.ReminderLeads)
@@ -95,7 +97,7 @@ func (r correctionRunner) followReminder(ctx context.Context, target unit.Unit, 
 	w := reminderSet{triggers: r.triggers, log: r.log, ids: r.ids, cause: correctionCause()}
 	// A moved reminder says what the unit says now, whatever it said before: a
 	// retry after a failed step finds the unit already holding the new text.
-	return w.apply(ctx, target, f, byID, eventAt, body, true, now)
+	return nil, w.apply(ctx, target, f, byID, eventAt, body, true, now)
 }
 
 // followAsked is the asked unit's reminders after its instant moved to at: what
@@ -103,24 +105,26 @@ func (r correctionRunner) followReminder(ctx context.Context, target unit.Unit, 
 // (prospection.FollowAsked). A unit with no reminder row of any kind has had
 // nothing armed, rung or put off, so it is armed as a capture would, at once
 // when its lead is behind (I29, prospection.FirstAsked); one that had a
-// reminder never gets one at once from a correction.
-func (r correctionRunner) followAsked(ctx context.Context, target unit.Unit, at time.Time, body string, leads []int, interruptLevel *float64, dayOnly bool, now time.Time) error {
+// reminder never gets one at once from a correction. It returns when the asked
+// reminder now rings (askedRing), nil when nothing is left to ring.
+func (r correctionRunner) followAsked(ctx context.Context, target unit.Unit, at time.Time, body string, leads []int, interruptLevel *float64, dayOnly bool, now time.Time) (*Ring, error) {
 	armed, err := r.triggers.ArmedForUnit(ctx, target.ID)
 	if err != nil {
-		return fmt.Errorf("correction: read reminders of unit %q: %w", target.ID, err)
+		return nil, fmt.Errorf("correction: read reminders of unit %q: %w", target.ID, err)
 	}
 	live, byID := liveSet(armed)
 	// The reminders the unit ever had, at any status: the one that already rang
 	// still says whether its instant is a day alone.
 	oneShots, err := r.triggers.OneShotForUnit(ctx, target.ID)
 	if err != nil {
-		return fmt.Errorf("correction: read the reminders of unit %q at every status: %w", target.ID, err)
+		return nil, fmt.Errorf("correction: read the reminders of unit %q at every status: %w", target.ID, err)
 	}
 	// A midnight the unit's latest reminder calls a day alone is still one: the
 	// model may write a bare day as a timestamp (D9). A named midnight of a unit
-	// whose reminders are timed is not.
+	// whose reminders are timed is not, and neither is one of a unit that never
+	// had a reminder: with none to say so, a midnight is a time.
 	if !dayOnly && atMidnight(&at, now) {
-		dayOnly = latestWasDayOnly(oneShots)
+		dayOnly = latestWasDayOnly(armed, oneShots)
 	}
 	prefs := reminderPrefs(ctx, r.config).WithEventLeads(leads)
 	event := target.Type == unit.TypeEvent
@@ -129,13 +133,52 @@ func (r correctionRunner) followAsked(ctx context.Context, target unit.Unit, at 
 		f = prospection.FirstAsked(at, event, dayOnly, prefs, interruptLevel, now, now)
 	}
 	w := reminderSet{triggers: r.triggers, log: r.log, ids: r.ids, cause: correctionCause()}
-	return w.apply(ctx, target, f, byID, at, body, true, now)
+	if err := w.apply(ctx, target, f, byID, at, body, true, now); err != nil {
+		return nil, err
+	}
+	return askedRing(f, leads, event, now), nil
 }
 
-// latestWasDayOnly is whether the reminder of rows that fires last, whatever its
-// status, was set for a day alone: an older one a correction expired may say
-// otherwise.
-func latestWasDayOnly(rows []ports.DueTrigger) bool {
+// askedRing is every reminder f arms for an asked unit, in the user's zone (now's),
+// earliest first (the plans are in firing order): the asked ring and, for an
+// event, the leads beside it, so the
+// reply names the set the unit really has and not one ring of it. nil when f arms
+// no asked reminder (its time is past, or every moment before it is the night). The
+// plans, not the rows, are what is said: a move that changed nothing wrote nothing
+// and still rings there. A recurring reminder's plan is not an asked one, so a
+// moved asked recurring reminder says no ring: it rings at the instant named.
+// About is in the user's zone because the reply counts days in it; the phrase set
+// reads each ring in its own.
+func askedRing(f prospection.Following, ownLeads []int, event bool, now time.Time) *Ring {
+	var arms []prospection.Plan
+	asked, dayOnly := false, false
+	for _, p := range f.Plans {
+		if p.What != prospection.ArmNothing {
+			arms = append(arms, p)
+			asked, dayOnly = asked || p.Asked, dayOnly || p.DayOnly
+		}
+	}
+	if !asked {
+		return nil
+	}
+	ring := &Ring{At: arms[0].FireAt, About: arms[0].About.In(now.Location()),
+		DayOnly: dayOnly, Immediate: arms[0].Immediate, OwnLeads: ownLeads, Event: event}
+	for _, p := range arms[1:] {
+		ring.Later = append(ring.Later, p.FireAt)
+	}
+	return ring
+}
+
+// latestWasDayOnly is whether the unit's latest reminder was set for a day alone.
+// The reminders armed now are the latest set, whatever fires after them: an
+// expired one that would have fired later is older, and says nothing. With
+// none armed (the usual one already rang), the one of rows, at any status, that
+// fires last says it; with no row at all, the unit never had a reminder and
+// there is none to say it, so it is not a day.
+func latestWasDayOnly(armed, rows []ports.DueTrigger) bool {
+	if len(armed) > 0 {
+		rows = armed
+	}
 	if len(rows) == 0 {
 		return false
 	}
