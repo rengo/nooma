@@ -1258,13 +1258,19 @@ command, it is answered once.
        as much as an event's `event_at`) leaves it the armed reminders a capture of that instant
        arms, decided by `prospection.FollowAsked` with the same carry, move and expiry rules, and
        a day alone read from the correction's own bare date (never from a midnight, so "no, el
-       viernes" is Friday at the date-only time, not Thursday at 23:45; a midnight timestamp is still a day alone when the unit's armed reminders are `day_only`, and the flag read is the one of the field the reminder is about). **A unit that never had a
-       reminder row, at any status, may be armed at once by its first correction** (`prospection.FirstAsked`):
+       viernes" is Friday at the date-only time, not Thursday at 23:45). A midnight timestamp is
+       still a day alone when the unit's latest reminder, at any status (one that already rang
+       included, the usual moment for that correction), is `day_only`; any other time of day,
+       or a unit whose latest reminder is timed, is a time. The flag read is the one of the
+       field the reminder is about). **A unit that never had a
+       reminder row, at any status, may be armed at once by its first correction**
+       (`prospection.FirstAsked`):
        a request refused as past or too late at capture is armed, when the corrected instant is
        ahead, as the capture would have, at once when its lead is behind and refused `too_late` by
        the same margin. One that had a reminder, rung or not, never gets one at once from a
        correction. The due scan reads the instant an asked unit now holds, so a reminder armed for
-       the old one is held and re-planned, never sent at its old time. Each move, creation and expiry writes its own row — `correction.reminder.moved`,
+       the old one is held and re-planned, never sent at its old time. Each move, creation and
+       expiry writes its own row — `correction.reminder.moved`,
        `.armed`, `.cancelled` — before its write, change-shaped (`previous`/`next`) so
        `/ui/activity` shows it; if that row fails, the trigger is not touched. A move that changes
        nothing visible (`fire_at` to the second, text, `lead_minutes`, anchor) writes neither row
@@ -1886,7 +1892,11 @@ have N nudges; a pattern watcher does not hang off any unit):
   them, since the user named them, but none is sent at once on the told day: a behind one, or
   one the night pulled to now, is dropped as ADR-0039 drops it (ADR-0045); `NULL` follows the
   preferences. A change of preference
-  re-arms every armed one-shot reminder of an event still ahead, through the decision a correction uses (`prospection.Follow`), and of an asked unit of any type with its instant ahead (`prospection.FollowAsked`: the asked reminder is carried beside the leads, not taken for a surplus one, at the remind-me lead in force, and a day alone is read from its armed rows' `day_only`, so the date-only time moves it and the lead does not), each move, creation
+  re-arms every armed one-shot reminder of an event still ahead, through the decision a correction uses (`prospection.Follow`), and of an asked unit of any
+  type with its instant ahead (`prospection.FollowAsked`: the asked
+  reminder is carried beside the leads, not taken for a surplus one, at the remind-me lead in
+  force, and a day alone is read from its armed rows' `day_only`, so the date-only time moves it
+  and the lead does not), each move, creation
   or expiry recorded before its trigger write as `config.reminder.moved|armed|cancelled`; an
   event already past and a recurring reminder keep theirs. A reminder this creates takes the
   interrupt level of the event's earliest armed reminder. A re-arm that reaches every event

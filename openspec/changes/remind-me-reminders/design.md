@@ -219,8 +219,9 @@ Completeness is swept over both languages.
 
 - **Correction:** `followReminder` also runs for a `RemindMe` unit whose instant field moved,
   carrying `dayOnly` from the correction's classification. When the corrected instant is local
-  midnight and the unit's armed rows carry `day_only`, `Follow` keeps it day only, so it never
-  arms a 23:45 night-exempt lead (round 2, C3).
+  midnight and the unit's latest one-shot row, **at any status** (`OneShotForUnit`: the ring that
+  already fired is the usual case), carries `day_only`, `Follow` keeps it day only, so it never
+  arms a 23:45 night-exempt lead (round 2, C3). Any other time of day is a time.
 - **First arming at once (I29 amended):** `Follow` may create an at-once reminder when the unit
   asked and has **no trigger row of any status** (`TriggerRepo.OneShotForUnit`, landed). A capture refusal followed by a correction, and the ask-back time
   answer, both rely on this.

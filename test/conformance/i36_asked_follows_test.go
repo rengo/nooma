@@ -234,3 +234,60 @@ func TestI29_ARefusedRequestCorrectedAheadIsArmedAtItsLead(t *testing.T) {
 		t.Fatalf("armed = %+v, want one asked reminder at 11:45", got)
 	}
 }
+
+// TestI36_ADayAloneThatAlreadyRangKeepsItsDayWhenCorrected: the usual moment for
+// "no, el viernes" is just after Thursday's 09:00 ring. The reminder that rang is
+// no longer armed, but it says the unit is a day alone, so a midnight timestamp
+// for Friday is Friday at 09:00, not Thursday at 23:45.
+func TestI36_ADayAloneThatAlreadyRangKeepsItsDayWhenCorrected(t *testing.T) {
+	v := newI36Vault()
+	res := v.say(t, i36Now, i36Reading("task", "2026-10-22", true, "es"))
+	if sent := reminders(v.pass(t, i36At(22, 9, 5))); len(sent) != 1 {
+		t.Fatalf("at 09:05 sent %q, want Thursday's reminder", sent)
+	}
+
+	v.correctAsked(t, i36At(22, 9, 30), res.UnitID, i36Correction("2026-10-23T00:00:00-03:00"))
+
+	got := v.armedRows(t, res.UnitID)
+	if len(got) != 1 || !got[0].FireAt.Equal(i36At(23, 9, 0)) || !got[0].Payload.DayOnly {
+		t.Fatalf("armed = %+v, want one day-only row at Friday 09:00", got)
+	}
+}
+
+// TestI36_ADayAloneCorrectedToANamedTimeIsATimedReminder: a day-only unit moved to
+// 10:00 the next day rings at 09:45 as a timed one; only a midnight reads as a day.
+func TestI36_ADayAloneCorrectedToANamedTimeIsATimedReminder(t *testing.T) {
+	for name, ringFirst := range map[string]bool{"armed": false, "already rang": true} {
+		t.Run(name, func(t *testing.T) {
+			v := newI36Vault()
+			res := v.say(t, i36Now, i36Reading("task", "2026-10-22", true, "es"))
+			now := i36Now
+			if ringFirst {
+				v.pass(t, i36At(22, 9, 5))
+				now = i36At(22, 9, 30)
+			}
+			v.correctAsked(t, now, res.UnitID, i36Correction("2026-10-23T10:00:00-03:00"))
+
+			got := v.armedRows(t, res.UnitID)
+			if len(got) != 1 || !got[0].FireAt.Equal(i36At(23, 9, 45)) || got[0].Payload.DayOnly || got[0].Payload.LeadMinutes != 15 {
+				t.Fatalf("armed = %+v, want one timed row at 09:45", got)
+			}
+		})
+	}
+}
+
+// TestI36_TheLatestReminderSaysWhetherAMidnightIsADay: a day alone that rang, moved
+// to a named time, and then to a midnight is a timed reminder's midnight: the
+// older day-only row does not make it a day again.
+func TestI36_TheLatestReminderSaysWhetherAMidnightIsADay(t *testing.T) {
+	v := newI36Vault()
+	res := v.say(t, i36Now, i36Reading("task", "2026-10-22", true, "es"))
+	v.pass(t, i36At(22, 9, 5))
+	v.correctAsked(t, i36At(22, 9, 30), res.UnitID, i36Correction("2026-10-23T10:00:00-03:00"))
+	v.correctAsked(t, i36At(22, 9, 31), res.UnitID, i36Correction("2026-10-24T00:00:00-03:00"))
+
+	got := v.armedRows(t, res.UnitID)
+	if len(got) != 1 || !got[0].FireAt.Equal(i36At(23, 23, 45)) || got[0].Payload.DayOnly {
+		t.Fatalf("armed = %+v, want the timed midnight reminded at 23:45", got)
+	}
+}

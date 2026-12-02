@@ -110,26 +110,36 @@ func (r correctionRunner) followAsked(ctx context.Context, target unit.Unit, at 
 		return fmt.Errorf("correction: read reminders of unit %q: %w", target.ID, err)
 	}
 	live, byID := liveSet(armed)
-	// A midnight the unit's armed reminders call a day alone is still one: the
+	// The reminders the unit ever had, at any status: the one that already rang
+	// still says whether its instant is a day alone.
+	oneShots, err := r.triggers.OneShotForUnit(ctx, target.ID)
+	if err != nil {
+		return fmt.Errorf("correction: read the reminders of unit %q at every status: %w", target.ID, err)
+	}
+	// A midnight the unit's latest reminder calls a day alone is still one: the
 	// model may write a bare day as a timestamp (D9). A named midnight of a unit
 	// whose reminders are timed is not.
 	if !dayOnly && atMidnight(&at, now) {
-		dayOnly = slices.ContainsFunc(armed, func(t ports.DueTrigger) bool { return t.Payload.DayOnly })
+		dayOnly = latestWasDayOnly(oneShots)
 	}
 	prefs := reminderPrefs(ctx, r.config).WithEventLeads(leads)
 	event := target.Type == unit.TypeEvent
 	f := prospection.FollowAsked(at, event, dayOnly, live, nil, prefs, interruptLevel, now, now)
-	if len(armed) == 0 {
-		oneShots, err := r.triggers.OneShotForUnit(ctx, target.ID)
-		if err != nil {
-			return fmt.Errorf("correction: read the reminders of unit %q at every status: %w", target.ID, err)
-		}
-		if len(oneShots) == 0 {
-			f = prospection.FirstAsked(at, event, dayOnly, prefs, interruptLevel, now, now)
-		}
+	if len(armed) == 0 && len(oneShots) == 0 {
+		f = prospection.FirstAsked(at, event, dayOnly, prefs, interruptLevel, now, now)
 	}
 	w := reminderSet{triggers: r.triggers, log: r.log, ids: r.ids, cause: correctionCause()}
 	return w.apply(ctx, target, f, byID, at, body, true, now)
+}
+
+// latestWasDayOnly is whether the reminder of rows that fires last, whatever its
+// status, was set for a day alone: an older one a correction expired may say
+// otherwise.
+func latestWasDayOnly(rows []ports.DueTrigger) bool {
+	if len(rows) == 0 {
+		return false
+	}
+	return slices.MaxFunc(rows, func(a, b ports.DueTrigger) int { return a.FireAt.Compare(b.FireAt) }).Payload.DayOnly
 }
 
 // askedDayOnly is whether c reads the instant u is reminded about, the field
