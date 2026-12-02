@@ -1142,8 +1142,8 @@ command, it is answered once.
      día anterior, unas horas antes y 15 minutos antes."; a day alone, "el día anterior y ese
      día a las 9:00"), leads the message named as it named them ("Te aviso 15 minutos
      antes."): that sentence is also the one that names the reminders of a correction that
-     sets the event's leads (below), so a move that sets them says its rings once. A correction that leaves no asked reminder, a unit nobody asked
-     about, and a moved asked **recurring** reminder (it rings at the instant named, and its
+     sets the event's leads (below), so a move that sets them says its rings once.
+     A correction that leaves no asked reminder, a unit nobody asked about, and a moved asked **recurring** reminder (it rings at the instant named, and its
      plan is not an asked one) say nothing of one; a remind-me that moves the item names its
      rings as ADR-0043 says and never this sentence beside them.
      **A follow-up can set the event's own reminder leads** (I40,
