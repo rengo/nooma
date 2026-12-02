@@ -111,6 +111,9 @@ func (s *PreferencesService) Save(ctx context.Context, p Preferences) (SaveResul
 	}
 	inForce := formPrefs(resolvePrefs(stored))
 	saved := formPrefs(next)
+	// The remind-me lead is no field of the form: the re-arm plans an asked
+	// reminder at the one in force, not at none.
+	next.RemindMeLead = resolvePrefs(stored).RemindMeLead
 
 	var update ports.ReminderPrefsUpdate
 	var changed []PreferenceField

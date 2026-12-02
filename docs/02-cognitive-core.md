@@ -1886,7 +1886,7 @@ have N nudges; a pattern watcher does not hang off any unit):
   them, since the user named them, but none is sent at once on the told day: a behind one, or
   one the night pulled to now, is dropped as ADR-0039 drops it (ADR-0045); `NULL` follows the
   preferences. A change of preference
-  re-arms every armed one-shot reminder of an event still ahead, through the decision a correction uses (`prospection.Follow`), each move, creation
+  re-arms every armed one-shot reminder of an event still ahead, through the decision a correction uses (`prospection.Follow`), and of an asked unit of any type with its instant ahead (`prospection.FollowAsked`: the asked reminder is carried beside the leads, not taken for a surplus one, at the remind-me lead in force, and a day alone is read from its armed rows' `day_only`, so the date-only time moves it and the lead does not), each move, creation
   or expiry recorded before its trigger write as `config.reminder.moved|armed|cancelled`; an
   event already past and a recurring reminder keep theirs. A reminder this creates takes the
   interrupt level of the event's earliest armed reminder. A re-arm that reaches every event

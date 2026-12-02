@@ -142,3 +142,20 @@ func TestFirstAsked(t *testing.T) {
 		t.Errorf("a re-plan = %+v, want nothing at once", f.Plans[0])
 	}
 }
+
+// TestFollowAsked_ALeadChangeMovesTheAskedRing: the asked reminder of a task due
+// 10:00 follows the remind-me lead from 15 to 30 minutes, carried, not recreated;
+// a day alone keeps the date-only hour whatever the lead.
+func TestFollowAsked_ALeadChangeMovesTheAskedRing(t *testing.T) {
+	now, due := followAskedAt(22, 12, 0), followAskedAt(23, 10, 0)
+	prefs := DefaultReminderPrefs()
+	prefs.RemindMeLead = 30 * time.Minute
+	f := FollowAsked(due, false, false, []Live{{ID: "ring", FireAt: followAskedAt(23, 9, 45)}}, nil, prefs, nil, time.Time{}, now)
+	if len(f.Plans) != 1 || f.Carry[0] != "ring" || !f.Plans[0].FireAt.Equal(followAskedAt(23, 9, 30)) {
+		t.Errorf("following = %+v, want the one row carried to 09:30", f)
+	}
+	day := FollowAsked(followAskedAt(23, 0, 0), false, true, []Live{{ID: "ring", FireAt: followAskedAt(23, 9, 0)}}, nil, prefs, nil, time.Time{}, now)
+	if len(day.Plans) != 1 || !day.Plans[0].FireAt.Equal(followAskedAt(23, 9, 0)) {
+		t.Errorf("a day alone = %+v, want 09:00 whatever the lead", day)
+	}
+}
