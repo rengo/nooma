@@ -171,12 +171,12 @@ func (r correctionRunner) at(ctx context.Context, in CaptureInput, c classify.Cl
 	// repaired (I29), and it decides from what is armed now.
 	plan = correction.Changes(plan, *target)
 	if len(plan) == 0 {
-		if err := r.followReminder(ctx, *target, wanted, c.InterruptLevel, now); err != nil {
+		if err := r.followReminder(ctx, *target, wanted, c.InterruptLevel, c, now); err != nil {
 			return nil, err
 		}
 		return &Correction{UnitID: target.ID, Unchanged: true}, nil
 	}
-	if err := r.applyWithPreImage(ctx, *target, plan, ref, c.InterruptLevel, now); err != nil {
+	if err := r.applyWithPreImage(ctx, *target, plan, ref, c.InterruptLevel, c, now); err != nil {
 		return nil, err
 	}
 
@@ -413,7 +413,7 @@ func (r correctionRunner) recordAmbiguousDecision(ctx context.Context, now time.
 // written. Repeating the correction repairs it: the plan is the same,
 // Follow decides from what is armed now, and the reminder's text is
 // rewritten from the trigger's own instant (followTriggerText).
-func (r correctionRunner) applyWithPreImage(ctx context.Context, target unit.Unit, plan []correction.Edit, ref referentSource, interruptLevel *float64, now time.Time) error {
+func (r correctionRunner) applyWithPreImage(ctx context.Context, target unit.Unit, plan []correction.Edit, ref referentSource, interruptLevel *float64, c classify.Classification, now time.Time) error {
 	decisionID, err := r.recordPreImage(ctx, target, plan, ref, now)
 	if err != nil {
 		return err // ADR-0016: the edit does not happen
@@ -421,7 +421,7 @@ func (r correctionRunner) applyWithPreImage(ctx context.Context, target unit.Uni
 	if err := r.dispatchEdits(ctx, target.ID, plan, now); err != nil {
 		return err // D6: no signal for a correction that did not land
 	}
-	if err := r.followReminder(ctx, target, plan, interruptLevel, now); err != nil {
+	if err := r.followReminder(ctx, target, plan, interruptLevel, c, now); err != nil {
 		return err
 	}
 	return r.recordCorrectionSignal(ctx, target.ID, plan, decisionID, now)

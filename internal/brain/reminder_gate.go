@@ -53,9 +53,14 @@ func (r checkRunner) reportUnreadable(ctx context.Context, now time.Time, commit
 	return nil
 }
 
-// currentEvent is the instant a unit holds for its event now. It is the unit's
-// event_at only; #337's task units will add their due_at here.
-func currentEvent(u unit.Unit) *time.Time { return u.EventAt }
+// currentEvent is the instant a unit holds for its reminders now: the one an
+// asked unit is reminded about, its due_at for a task (D9), else its event_at.
+func currentEvent(u unit.Unit) *time.Time {
+	if at, asked := askedAt(u); asked {
+		return &at
+	}
+	return u.EventAt
+}
 
 // newReminder is the gate's view of a stored trigger, before its unit is read.
 func newReminder(t ports.DueTrigger, fired bool) prospection.Reminder {

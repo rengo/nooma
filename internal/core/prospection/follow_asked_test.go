@@ -119,3 +119,43 @@ func TestFollowAsked_ARecurringReminderStaysRecurring(t *testing.T) {
 		t.Errorf("plan = %+v, want the daily reminder re-anchored at 22:00, next at %v", p, moved)
 	}
 }
+
+// TestFirstAsked: an asked unit with no reminder at any status is armed, when its
+// instant is corrected, as a capture of the request would be, at once when its
+// lead is behind and refused when too little is left (I29, D9). FollowAsked, for a
+// unit that had one, plans nothing at once.
+func TestFirstAsked(t *testing.T) {
+	prefs, now := DefaultReminderPrefs(), followAskedAt(22, 10, 42)
+	f := FirstAsked(followAskedAt(22, 10, 50), false, false, prefs, nil, now, now)
+	if len(f.Plans) != 1 || f.Plans[0].What != ArmTrigger || !f.Plans[0].Immediate || !f.Plans[0].Asked || !f.Plans[0].FireAt.Equal(now) ||
+		f.Carry[0] != "" || len(f.Expire) != 0 {
+		t.Errorf("first arming = %+v, want one created asked reminder at once", f)
+	}
+	if f := FirstAsked(followAskedAt(22, 10, 48), false, false, prefs, nil, now, now); f.Plans[0].What != ArmNothing || f.Plans[0].Why != RefusalTooLate {
+		t.Errorf("six minutes left = %+v, want too_late", f.Plans[0])
+	}
+	if f := FirstAsked(followAskedAt(22, 10, 30), false, false, prefs, nil, now, now); f.Plans[0].Why != RefusalAlreadyPast {
+		t.Errorf("a past instant = %+v, want already_past", f.Plans[0])
+	}
+	// The same instant for a unit that had a reminder plans nothing at once.
+	if f := FollowAsked(followAskedAt(22, 10, 50), false, false, nil, nil, prefs, nil, now, now); f.Plans[0].What != ArmNothing {
+		t.Errorf("a re-plan = %+v, want nothing at once", f.Plans[0])
+	}
+}
+
+// TestFollowAsked_ALeadChangeMovesTheAskedRing: the asked reminder of a task due
+// 10:00 follows the remind-me lead from 15 to 30 minutes, carried, not recreated;
+// a day alone keeps the date-only hour whatever the lead.
+func TestFollowAsked_ALeadChangeMovesTheAskedRing(t *testing.T) {
+	now, due := followAskedAt(22, 12, 0), followAskedAt(23, 10, 0)
+	prefs := DefaultReminderPrefs()
+	prefs.RemindMeLead = 30 * time.Minute
+	f := FollowAsked(due, false, false, []Live{{ID: "ring", FireAt: followAskedAt(23, 9, 45)}}, nil, prefs, nil, time.Time{}, now)
+	if len(f.Plans) != 1 || f.Carry[0] != "ring" || !f.Plans[0].FireAt.Equal(followAskedAt(23, 9, 30)) {
+		t.Errorf("following = %+v, want the one row carried to 09:30", f)
+	}
+	day := FollowAsked(followAskedAt(23, 0, 0), false, true, []Live{{ID: "ring", FireAt: followAskedAt(23, 9, 0)}}, nil, prefs, nil, time.Time{}, now)
+	if len(day.Plans) != 1 || !day.Plans[0].FireAt.Equal(followAskedAt(23, 9, 0)) {
+		t.Errorf("a day alone = %+v, want 09:00 whatever the lead", day)
+	}
+}

@@ -2,7 +2,7 @@
 
 **Apply gate:** every named RED test below is written and watched failing for its stated reason
 before its link's GREEN code. Order (P1): 5 → 6 (stop) → 7 (the first link that repeats) → 8. Old link 9 (done handling) is
-deferred (client, 2026-10-14).
+deferred (client, 2026-10-14). Links 5-8 ship before 1.0 and link 4 waits until after it (client, 2026-12-02).
 
 | Link | Impl+docs | Tests | Risk |
 |---|---|---|---|
@@ -10,6 +10,32 @@ deferred (client, 2026-10-14).
 | 6 | ~390 | ~480 | High: a durable stop through every path |
 | 7 | ~380 | ~420 | High: every recurring trigger changes (P2) |
 | 8 | ~300 | ~300 | High: binding without the model |
+
+## Reconciliation, 2026-12-02 (main at b771eaf2, v0.7.2)
+
+Client scope ruling: links 5-8 ship before 1.0; link 4 (the lead's Preferences row) is deferred
+until after 1.0 and blocks none of them. Link 3 is built by its own PR (`tasks.md`). Probed on main:
+none of `ReminderQuestion`, `OpenReminderQuestion`, `Dismiss`, `Restore`, `LastDeliveries`,
+`ErrUnitStopped`, `reminder_stopped_at`, `occurs_at`, `Successor` or an ask-back exists, and
+`pending_questions` is still migration 0004's. What changed under the plan, for every link:
+
+- **Migration numbers are stale.** 0011 is `unit_reminder_leads`, 0012 `conversation_turns`, and the
+  newest is 0016, so M2 and M3 take the next free numbers (0017 and on) when they merge; the runner's gap and duplicate test is the guard.
+- **Replies are built by code** (ADR-0064, I59): every sentence these links say (the undo reply, "No
+  encontré qué recordatorio cortar", the ask-back reply and its answers, the stopped-correction note)
+  is a `phrase.Set` field rendered by `channels.RenderReply`, swept over both languages, with its exact
+  text pinned in a test, never a model wording. The sentences of the phrasing set (`open_question.text`) are unchanged and still the ones to send.
+- **Line references in the design are stale** (`capture.go:283-290`, `reminder_gate.go:80`, `reminder_step.go:41`, `correction_reminder.go:129`, doc 02 "line 767"); find the sites by name.
+- **Link 3's two new arming paths** (`followAsked`, the asked branch of the preference re-arm) join link 6's guards.
+- **Voice notes** (ADR-0062) reach the same classify call as typed text, so every answer these links read works by voice with no code of its own; #449's no-echo applies to a voice answer that is `chitchat`.
+- **#450** (v0.7.2): `FollowAsked` keeps a live recurrence and a referent remind-me of a recurring reminder says it already does and names the next ring (`NextRing`); links 6 and 7 build on that.
+
+| Link | Reconciled status |
+|---|---|
+| 5 | **Remaining in full**, with the migration number updated. The classify side it needs (`RenderReminderList`, the prompt's open-question section, the three kinds' texts) is link 1a's and is on main. |
+| 6 | **Remaining in full**, with the guards of link 3 added. Nothing of the stop exists. |
+| 7 | **Mostly superseded by ADR-0034** (#367, accepted 2026-10-16); see its note below. A short re-scope is owed before it opens. |
+| 8 | **Remaining in full.** Its dependencies (3, 5, 6, 7) are the ones above; link 3's `FirstAsked` is the at-once arming its `when` answer needs. |
 
 ## PR 5 — `feat/question-store-widens` (D10-D13)
 
@@ -78,6 +104,33 @@ deferred (client, 2026-10-14).
 - [ ] 6.5 GREEN: M3, the guards on every arming path, the reply; the I38 row in doc 06 §4; the `stopped` lapse reason in doc 02 §7/§11 and doc 03; doc 02 §5; doc 07; `make check-all`.
 
 ## PR 7 — `feat/recurring-rearm` (D30-D35)
+
+**Re-scope owed before this link opens.** Its premise, "a fired recurring trigger is never
+re-armed" (design-repeating §1, first row), was made false by ADR-0034 (#367): a row's firing or
+expiry arms the next occurrence in the same write (`TriggerRepo.Rearm`, `prospection.Rearmed`,
+`checkRunner.leave`), the anchor carries a time of day (`Anchor.At`), a recurring row rings on its
+occurrence with no 7-day lead, and every recurring row is pushed (`pushed`). So, **stale and not to be
+built**: D32 and D33 (`LegacyOccurrence`, `Successor`, the clamp floor, the `occurs_at` payload key, which
+exists to tell an occurrence from a clamped `fire_at`), D34's create-before-fire and its
+`RecurringRoots` repair (one write replaces both; ADR-0034 point 5 leaves series fired earlier
+silent), and with them the 7.1 `TestSuccessor_*` and `TestLegacyOccurrence_*` cases, `TestAnchorTimeRoundTrip`
+and `TestNextOccurrenceUsesAnchorTime` (anchor time exists), `TestI36_RecurringReArmsOnFire`/`OnExpire`,
+`TestI36_CrashBetweenCreateAndFire`, `TestI36_RepairArmsAFiredRootWithNoSuccessor`,
+`TestI36_SuccessorIdIsRootNotGrowing`, `TestRecurringRootsLatestStatus`, `TestCheckReportCountsReArms`
+and `TestDryRunCreatesNoSuccessorAndNoRepair` as written (the re-arm's own coverage is ADR-0034's, I17).
+`TestRouteTrigger_AskedRecurringIsPushed` holds already for the same reason.
+Done by #450 and ADR-0034: `TestI36_CorrectingAnAskedRecurrenceMovesItsTime` and
+`TestI36_BirthdayCorrectionKeepsOccursAt` (a correction re-anchors by rule; `TestFollowAsked_ARecurringReminderStaysRecurring`,
+`TestI40_AMoveOfARecurringReminderReanchorsIt`).
+**Still owed, the real link 7:** an asked `task` or `event` carrying a rule becomes the recurring
+row (`TestArmAsked_AnAskedRepeatingTaskOrEventIsTheOneShotUntilLink7` is inverted; D31; `TestI36_AnAskedRecurrenceIsARecurringTask`); the
+recurring row carries `asked` and `night_exempt`, and the gate judges an asked recurring row by
+lateness alone, so "todos los días a las 06:30" rings through the night and a 23:00 occurrence
+delivered after midnight is not dropped as `passed` (`TestGate_AskedRecurringJudgedByOccursAt`, rewritten on `fire_at` as the occurrence;
+`TestGate_UnaskedRecurringJudgedByOccursAtDayGranular` keeps main's rule and needs no change);
+`TestI36_StoppedRecurringGetsNoSuccessor` (with link 6's guard on `Rearm`) and
+`TestI36_ArchivedRecurringKeepsReminding`, `TestI36_RecurringRendersItsOccurrence`, still unprobed:
+probe them first, since they may already hold. Estimate after the re-scope: about a third of the 380 lines below.
 
 - [ ] 7.1 RED L1 prospection:
   - `TestSuccessor_DailyNamedTimeInMinusThree`: 21:00 at -03:00 (UTC is the next day) → the next day 21:00 local, never 18:00 (item 1).

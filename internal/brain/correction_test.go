@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/rengo/nooma/internal/core/classify"
 	"github.com/rengo/nooma/internal/core/correction"
 	"github.com/rengo/nooma/internal/core/unit"
 	"github.com/rengo/nooma/internal/ports"
@@ -63,7 +64,7 @@ func TestApplyWithPreImage_AuditFailureBlocksTheEdit(t *testing.T) {
 	newEventAt := time.Date(2026, 8, 15, 9, 0, 0, 0, time.UTC)
 	plan := []correction.Edit{correction.NewEventAtEdit(newEventAt)}
 
-	err := r.applyWithPreImage(ctx, target, plan, referentSource{Source: "explicit"}, nil, now)
+	err := r.applyWithPreImage(ctx, target, plan, referentSource{Source: "explicit"}, nil, classify.Classification{}, now)
 	if err == nil {
 		t.Fatal("applyWithPreImage error = nil, want the audit-write failure to propagate")
 	}
@@ -120,7 +121,7 @@ func TestApplyWithPreImage_PreImageShape(t *testing.T) {
 			newEventAt := time.Date(2026, 8, 15, 9, 0, 0, 0, time.UTC)
 			plan := []correction.Edit{correction.NewEventAtEdit(newEventAt)}
 
-			if err := r.applyWithPreImage(ctx, target, plan, tc.ref, nil, now); err != nil {
+			if err := r.applyWithPreImage(ctx, target, plan, tc.ref, nil, classify.Classification{}, now); err != nil {
 				t.Fatalf("applyWithPreImage: %v", err)
 			}
 
@@ -217,7 +218,7 @@ func TestApplyWithPreImage_RecordsCorrectionSignalAfterSuccess(t *testing.T) {
 	newEventAt := time.Date(2026, 8, 15, 9, 0, 0, 0, time.UTC)
 	plan := []correction.Edit{correction.NewEventAtEdit(newEventAt)}
 
-	if err := r.applyWithPreImage(ctx, target, plan, referentSource{Source: "explicit"}, nil, now); err != nil {
+	if err := r.applyWithPreImage(ctx, target, plan, referentSource{Source: "explicit"}, nil, classify.Classification{}, now); err != nil {
 		t.Fatalf("applyWithPreImage: %v", err)
 	}
 
@@ -302,7 +303,7 @@ func TestApplyWithPreImage_FailedEditRecordsNoSignal(t *testing.T) {
 	// any dispatchEdits failure without needing a second failing fake.
 	plan := []correction.Edit{{}}
 
-	err := r.applyWithPreImage(ctx, target, plan, referentSource{Source: "explicit"}, nil, now)
+	err := r.applyWithPreImage(ctx, target, plan, referentSource{Source: "explicit"}, nil, classify.Classification{}, now)
 	if err == nil {
 		t.Fatal("applyWithPreImage error = nil, want the dispatchEdits failure to propagate")
 	}

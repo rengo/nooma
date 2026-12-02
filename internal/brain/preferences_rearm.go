@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"slices"
 	"time"
 
 	"github.com/rengo/nooma/internal/core/prospection"
@@ -33,7 +34,10 @@ func preferencesCause() reminderCause {
 
 // rearm makes every event still ahead whose armed triggers do not recur
 // follow prefs through prospection.FollowSent (ADR-0029 points 6-7), the
-// event's last sent reminder covering the leads due before it. A created
+// event's last sent reminder covering the leads due before it. A unit the user
+// asked to be reminded of, of any type, follows through FollowAsked instead, so
+// its asked reminder is carried and not taken for a surplus lead; whether it is a
+// day alone is read from its armed rows, not from its instant (D9). A created
 // trigger takes the level of the unit's earliest armed one (doc 02 §7).
 func (s *PreferencesService) rearm(ctx context.Context, prefs prospection.ReminderPrefs, now time.Time) error {
 	ids, err := s.triggers.ArmedUnitIDs(ctx)
@@ -46,7 +50,14 @@ func (s *PreferencesService) rearm(ctx context.Context, prefs prospection.Remind
 		if err != nil {
 			return fmt.Errorf("read unit %q: %w", id, err)
 		}
-		if u.Type != unit.TypeEvent || u.EventAt == nil || !u.EventAt.After(now) {
+		at, asked := askedAt(u)
+		if !asked {
+			if u.Type != unit.TypeEvent || u.EventAt == nil {
+				continue
+			}
+			at = *u.EventAt
+		}
+		if !at.After(now) {
 			continue
 		}
 		armed, err := s.triggers.ArmedForUnit(ctx, id)
@@ -62,8 +73,13 @@ func (s *PreferencesService) rearm(ctx context.Context, prefs prospection.Remind
 		}
 		live, byID := liveSet(armed)
 		// An event's own leads are not the preferences' to change (I40).
-		f := prospection.FollowSent(*u.EventAt, live, sentReminders(fired, *u.EventAt), prefs.WithEventLeads(u.ReminderLeads), armed[0].InterruptLevel, u.CreatedAt, now)
-		if err := w.apply(ctx, u, f, byID, *u.EventAt, shownText(u), false, now); err != nil {
+		prefs, sent := prefs.WithEventLeads(u.ReminderLeads), sentReminders(fired, at)
+		f := prospection.FollowSent(at, live, sent, prefs, armed[0].InterruptLevel, u.CreatedAt, now)
+		if asked {
+			f = prospection.FollowAsked(at, u.Type == unit.TypeEvent, slices.ContainsFunc(armed, func(t ports.DueTrigger) bool { return t.Payload.DayOnly }),
+				live, sent, prefs, armed[0].InterruptLevel, u.CreatedAt, now)
+		}
+		if err := w.apply(ctx, u, f, byID, at, shownText(u), false, now); err != nil {
 			return err
 		}
 	}

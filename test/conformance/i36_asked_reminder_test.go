@@ -60,6 +60,12 @@ func newI36Vault() *i36Vault { return &i36Vault{i39Vault: newI39Vault(), state: 
 // capture runs one capture at now, the model answering with case id in dir.
 func (v *i36Vault) capture(t *testing.T, now time.Time, dir, id, text string) brain.CaptureResult {
 	t.Helper()
+	return v.run(t, now, dir, id, brain.CaptureInput{Text: text, Channel: "chat"})
+}
+
+// run is capture of any input: a correction names its referent in it.
+func (v *i36Vault) run(t *testing.T, now time.Time, dir, id string, in brain.CaptureInput) brain.CaptureResult {
+	t.Helper()
 	ctx := context.Background()
 	embeddings := memrepo.NewEmbeddings()
 	idx, err := embeddings.LoadIndex(ctx, embedFakeModel)
@@ -73,9 +79,9 @@ func (v *i36Vault) capture(t *testing.T, now time.Time, dir, id, text string) br
 	if v.cfg != nil {
 		svc = svc.WithReminderPrefs(v.cfg)
 	}
-	result, err := svc.Capture(ctx, brain.CaptureInput{Text: text, Channel: "chat"})
+	result, err := svc.Capture(ctx, in)
 	if err != nil {
-		t.Fatalf("Capture(%q): %v", text, err)
+		t.Fatalf("Capture(%q): %v", in.Text, err)
 	}
 	return result
 }
