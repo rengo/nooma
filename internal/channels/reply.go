@@ -159,6 +159,11 @@ func RenderReply(result brain.CaptureResult) string {
 			said = append(said, fmt.Sprintf(say.RemindYou, askedLeads(say, result)))
 		case result.ArmRefused != nil:
 			said = append(said, fmt.Sprintf(say.NotedNotSet, refusalReason(say, result.ArmRefused)))
+		// An asked reminder the correction moved, or armed for the first time,
+		// says when it now rings: the person asked to be reminded, and the time
+		// they corrected is not the time the reminder comes.
+		case c.Rings != nil:
+			said = append(said, say.RingsAt(c.Rings.At, result.At, c.Rings.DayOnly, c.Rings.Immediate))
 		}
 		if len(said) == 0 {
 			return say.Corrected

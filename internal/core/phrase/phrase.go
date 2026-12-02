@@ -531,6 +531,25 @@ func sameDay(fire, now time.Time) bool {
 	return fire.Year() == now.Year() && fire.YearDay() == now.YearDay()
 }
 
+// RingsAt says when one reminder rings, as the sentence RemindYou frames: right
+// away for one armed at once, the day alone for a day, the hour alone on now's
+// day, else the day and hour. A correction's reply uses it to tell what a moved
+// or newly armed asked reminder will do, in words the person already reads.
+func (s Set) RingsAt(fire, now time.Time, dayOnly, immediate bool) string {
+	var when string
+	switch {
+	case immediate:
+		when = s.LeadImmediate
+	case dayOnly:
+		when = s.When(Moment{At: fire, DayOnly: true}, now)
+	case sameDay(fire.In(now.Location()), now):
+		when = s.Clock(fire.In(now.Location()))
+	default:
+		when = s.When(Moment{At: fire}, now)
+	}
+	return fmt.Sprintf(s.RemindYou, when)
+}
+
 // ThatDayAt names the hour on its own day a day alone is reminded at.
 func (s Set) ThatDayAt(fire time.Time) string {
 	return fmt.Sprintf(s.LeadThatDayAt, s.Clock(fire))
