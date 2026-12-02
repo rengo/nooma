@@ -291,3 +291,58 @@ func TestI36_TheLatestReminderSaysWhetherAMidnightIsADay(t *testing.T) {
 		t.Fatalf("armed = %+v, want the timed midnight reminded at 23:45", got)
 	}
 }
+
+// TestI36_ArmedRemindersSayWhetherAMidnightIsADayBeforeAnOlderOneThatFiresLater
+// (review of #453): the reminders the unit holds now outrank an expired one that
+// would have fired after them. A Saturday day alone, a time today whose lead is
+// behind (Saturday's row expires), a timed Tuesday (armed 09:45, before Saturday)
+// and a Monday midnight: the unit's latest reminder is the timed one, so Monday's
+// midnight is a time and rings at 23:45 on Sunday.
+func TestI36_ArmedRemindersSayWhetherAMidnightIsADayBeforeAnOlderOneThatFiresLater(t *testing.T) {
+	v := newI36Vault()
+	res := v.say(t, i36Now, i36Reading("task", "2026-10-24", true, "es"))
+	v.correctAsked(t, i36Now, res.UnitID, i36Correction("2026-10-16T10:50:00-03:00"))
+	if got := v.armedRows(t, res.UnitID); len(got) != 0 {
+		t.Fatalf("armed = %+v, want none: a lead behind never rings at once", got)
+	}
+	v.correctAsked(t, i36Now, res.UnitID, i36Correction("2026-10-20T10:00:00-03:00"))
+	if got := v.armedRows(t, res.UnitID); len(got) != 1 || !got[0].FireAt.Equal(i36At(20, 9, 45)) {
+		t.Fatalf("armed = %+v, want the timed row at 09:45", got)
+	}
+
+	v.correctAsked(t, i36Now, res.UnitID, i36Correction("2026-10-19T00:00:00-03:00"))
+
+	got := v.armedRows(t, res.UnitID)
+	if len(got) != 1 || !got[0].FireAt.Equal(i36At(18, 23, 45)) || got[0].Payload.DayOnly {
+		t.Fatalf("armed = %+v, want the timed midnight reminded at 23:45", got)
+	}
+}
+
+// TestI36_AUnitThatNeverHadAReminderReadsAMidnightAsATime (doc 02 §5 step 4, D9): a
+// day alone is read from a midnight only when the unit's latest reminder says it
+// was one, and a unit that never had a reminder has none to say so. A request
+// refused at capture, then corrected with a midnight timestamp, is reminded at 23:45
+// the evening before, as a named midnight is; a bare date is the way to a day alone.
+func TestI36_AUnitThatNeverHadAReminderReadsAMidnightAsATime(t *testing.T) {
+	for name, tc := range map[string]struct {
+		first string
+		now   time.Time
+	}{
+		"refused as past":              {"2026-10-16T10:30:00-03:00", i36Now},
+		"a day alone refused too late": {"2026-10-16", i36At(16, 23, 54)},
+	} {
+		t.Run(name, func(t *testing.T) {
+			v := newI36Vault()
+			res := v.say(t, tc.now, i36Reading("task", tc.first, true, "es"))
+			if n := v.triggers.Count(); n != 0 {
+				t.Fatalf("the refused request armed %d triggers", n)
+			}
+			v.correctAsked(t, tc.now, res.UnitID, i36Correction("2026-10-20T00:00:00-03:00"))
+
+			got := v.armedRows(t, res.UnitID)
+			if len(got) != 1 || !got[0].FireAt.Equal(i36At(19, 23, 45)) || got[0].Payload.DayOnly {
+				t.Fatalf("armed = %+v, want one timed row at 23:45 the evening before", got)
+			}
+		})
+	}
+}

@@ -118,9 +118,10 @@ func (r correctionRunner) followAsked(ctx context.Context, target unit.Unit, at 
 	}
 	// A midnight the unit's latest reminder calls a day alone is still one: the
 	// model may write a bare day as a timestamp (D9). A named midnight of a unit
-	// whose reminders are timed is not.
+	// whose reminders are timed is not, and neither is one of a unit that never
+	// had a reminder: with none to say so, a midnight is a time.
 	if !dayOnly && atMidnight(&at, now) {
-		dayOnly = latestWasDayOnly(oneShots)
+		dayOnly = latestWasDayOnly(armed, oneShots)
 	}
 	prefs := reminderPrefs(ctx, r.config).WithEventLeads(leads)
 	event := target.Type == unit.TypeEvent
@@ -132,10 +133,16 @@ func (r correctionRunner) followAsked(ctx context.Context, target unit.Unit, at 
 	return w.apply(ctx, target, f, byID, at, body, true, now)
 }
 
-// latestWasDayOnly is whether the reminder of rows that fires last, whatever its
-// status, was set for a day alone: an older one a correction expired may say
-// otherwise.
-func latestWasDayOnly(rows []ports.DueTrigger) bool {
+// latestWasDayOnly is whether the unit's latest reminder was set for a day alone.
+// The reminders armed now are the latest set, whatever fires after them: an
+// expired one that would have fired later is older, and says nothing. With
+// none armed (the usual one already rang), the one of rows, at any status, that
+// fires last says it; with no row at all, the unit never had a reminder and
+// there is none to say it, so it is not a day.
+func latestWasDayOnly(armed, rows []ports.DueTrigger) bool {
+	if len(armed) > 0 {
+		rows = armed
+	}
 	if len(rows) == 0 {
 		return false
 	}
