@@ -188,3 +188,49 @@ func TestI29_ACorrectionAfterTheReminderRangNeverRingsAtOnce(t *testing.T) {
 		t.Errorf("armed = %+v, want none: the reminder already rang", got)
 	}
 }
+
+// TestI36_AMidnightTimestampKeepsADayOnlyReminderADay (D9, review of #453): the
+// model may write a bare day as a midnight timestamp; the unit's armed reminders
+// say it is a day alone, so the correction keeps it one, on the same day or a
+// changed one, never the night before at 23:45.
+func TestI36_AMidnightTimestampKeepsADayOnlyReminderADay(t *testing.T) {
+	for name, tc := range map[string]struct {
+		due  string
+		want time.Time
+	}{
+		"the same day":  {"2026-10-22T00:00:00-03:00", i36At(22, 9, 0)},
+		"a changed day": {"2026-10-23T00:00:00-03:00", i36At(23, 9, 0)},
+	} {
+		t.Run(name, func(t *testing.T) {
+			v := newI36Vault()
+			res := v.say(t, i36Now, i36Reading("task", "2026-10-22", true, "es"))
+			v.correctAsked(t, i36Now, res.UnitID, i36Correction(tc.due))
+
+			got := v.armedRows(t, res.UnitID)
+			if len(got) != 1 || !got[0].FireAt.Equal(tc.want) || !got[0].Payload.DayOnly {
+				t.Fatalf("armed = %+v, want one day-only row at %s", got, tc.want)
+			}
+		})
+	}
+	t.Run("a timed task corrected to midnight stays a timed one", func(t *testing.T) {
+		v := newI36Vault()
+		res := v.say(t, i36Now, i36Reading("task", "2026-10-22T10:00:00-03:00", true, "es"))
+		v.correctAsked(t, i36Now, res.UnitID, i36Correction("2026-10-23T00:00:00-03:00"))
+		if got := v.armedRows(t, res.UnitID); len(got) != 1 || !got[0].FireAt.Equal(i36At(22, 23, 45)) || got[0].Payload.DayOnly {
+			t.Fatalf("armed = %+v, want the named midnight reminded at 23:45", got)
+		}
+	})
+}
+
+// TestI29_ARefusedRequestCorrectedAheadIsArmedAtItsLead: refused as past at
+// 10:30, corrected to 12:00, it gets the one asked reminder at 11:45, not one at once.
+func TestI29_ARefusedRequestCorrectedAheadIsArmedAtItsLead(t *testing.T) {
+	v := newI36Vault()
+	res := v.say(t, i36Now, i36Reading("task", "2026-10-16T10:30:00-03:00", true, "es"))
+	v.correctAsked(t, i36Now, res.UnitID, i36Correction("2026-10-16T12:00:00-03:00"))
+
+	got := v.armedRows(t, res.UnitID)
+	if len(got) != 1 || !got[0].FireAt.Equal(i36At(16, 11, 45)) || !got[0].Payload.Asked || got[0].Payload.LeadMinutes != 15 {
+		t.Fatalf("armed = %+v, want one asked reminder at 11:45", got)
+	}
+}

@@ -1258,7 +1258,7 @@ command, it is answered once.
        as much as an event's `event_at`) leaves it the armed reminders a capture of that instant
        arms, decided by `prospection.FollowAsked` with the same carry, move and expiry rules, and
        a day alone read from the correction's own bare date (never from a midnight, so "no, el
-       viernes" is Friday at the date-only time, not Thursday at 23:45). **A unit that never had a
+       viernes" is Friday at the date-only time, not Thursday at 23:45; a midnight timestamp is still a day alone when the unit's armed reminders are `day_only`, and the flag read is the one of the field the reminder is about). **A unit that never had a
        reminder row, at any status, may be armed at once by its first correction** (`prospection.FirstAsked`):
        a request refused as past or too late at capture is armed, when the corrected instant is
        ahead, as the capture would have, at once when its lead is behind and refused `too_late` by

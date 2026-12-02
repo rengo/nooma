@@ -7,6 +7,7 @@ import (
 	"slices"
 	"time"
 
+	"github.com/rengo/nooma/internal/core/classify"
 	"github.com/rengo/nooma/internal/core/correction"
 	"github.com/rengo/nooma/internal/core/prospection"
 	"github.com/rengo/nooma/internal/core/unit"
@@ -28,9 +29,8 @@ import (
 // the text before, so a retried correction repairs a row a failed step
 // left stale.
 //
-// dayOnly is whether the correction's instant is a bare date, as its reading
-// said so: a stored instant at local midnight is not told apart from it.
-func (r correctionRunner) followReminder(ctx context.Context, target unit.Unit, plan []correction.Edit, interruptLevel *float64, dayOnly bool, now time.Time) error {
+// c is the correction's reading, which says whether its instant is a bare date.
+func (r correctionRunner) followReminder(ctx context.Context, target unit.Unit, plan []correction.Edit, interruptLevel *float64, c classify.Classification, now time.Time) error {
 	var eventAt time.Time
 	moved, dateMoved := false, false
 	// What the armed reminders say follows what the unit will say: its title
@@ -62,8 +62,10 @@ func (r correctionRunner) followReminder(ctx context.Context, target unit.Unit, 
 	}
 	body := shownText(changed)
 	// An asked unit's reminder follows its instant, whichever field holds it.
-	if at, asked := askedAt(edited(target, plan)); target.RemindMe && dateMoved && asked {
-		return r.followAsked(ctx, target, at, body, changed.ReminderLeads, interruptLevel, dayOnly, now)
+	if after := edited(target, plan); target.RemindMe && dateMoved {
+		if at, asked := askedAt(after); asked {
+			return r.followAsked(ctx, target, at, body, changed.ReminderLeads, interruptLevel, askedDayOnly(after, c), now)
+		}
 	}
 	if target.Type != unit.TypeEvent || !moved {
 		// Nothing is re-planned (a task or a due_at has no lead to follow), but what
@@ -108,6 +110,12 @@ func (r correctionRunner) followAsked(ctx context.Context, target unit.Unit, at 
 		return fmt.Errorf("correction: read reminders of unit %q: %w", target.ID, err)
 	}
 	live, byID := liveSet(armed)
+	// A midnight the unit's armed reminders call a day alone is still one: the
+	// model may write a bare day as a timestamp (D9). A named midnight of a unit
+	// whose reminders are timed is not.
+	if !dayOnly && atMidnight(&at, now) {
+		dayOnly = slices.ContainsFunc(armed, func(t ports.DueTrigger) bool { return t.Payload.DayOnly })
+	}
 	prefs := reminderPrefs(ctx, r.config).WithEventLeads(leads)
 	event := target.Type == unit.TypeEvent
 	f := prospection.FollowAsked(at, event, dayOnly, live, nil, prefs, interruptLevel, now, now)
@@ -122,6 +130,21 @@ func (r correctionRunner) followAsked(ctx context.Context, target unit.Unit, at 
 	}
 	w := reminderSet{triggers: r.triggers, log: r.log, ids: r.ids, cause: correctionCause()}
 	return w.apply(ctx, target, f, byID, at, body, true, now)
+}
+
+// askedDayOnly is whether c reads the instant u is reminded about, the field
+// askedAt picks, as a bare date: a day alone read of the other field says nothing
+// of it.
+func askedDayOnly(u unit.Unit, c classify.Classification) bool {
+	eventFlag, dueFlag := c.EventAtDayOnly && c.EventAt != nil, c.DueAtDayOnly && c.DueAt != nil
+	own, ownFlag, otherFlag := u.DueAt, dueFlag, eventFlag
+	if u.Type == unit.TypeEvent {
+		own, ownFlag, otherFlag = u.EventAt, eventFlag, dueFlag
+	}
+	if own != nil {
+		return ownFlag
+	}
+	return otherFlag
 }
 
 // retextCause is why a reminder's text is rewritten: the action its row carries and
