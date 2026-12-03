@@ -9,6 +9,8 @@ import (
 	"github.com/rengo/nooma/internal/brain"
 	"github.com/rengo/nooma/internal/channels"
 	"github.com/rengo/nooma/internal/core/unit"
+	"github.com/rengo/nooma/internal/ports"
+	"github.com/rengo/nooma/test/support/memrepo"
 )
 
 // i36Corrected runs a correction of the unit id at now, the model reading the
@@ -85,24 +87,213 @@ func TestI36_ACorrectionSaysWhenTheAskedReminderNowRings(t *testing.T) {
 }
 
 // TestI36_ACorrectionOfAnUnaskedTaskPromisesNoRing: nothing was armed, so the
-// reply says what moved and nothing about a reminder.
+// reply says what moved and nothing about a reminder, whether the new time is
+// ahead, behind or too close for a lead (client ruling 2026-12-03: only an asked
+// unit's reply says there is no reminder).
 func TestI36_ACorrectionOfAnUnaskedTaskPromisesNoRing(t *testing.T) {
-	v := newI36Vault()
-	res := v.say(t, i36Now, i36Reading("task", "2026-10-16T12:00:00-03:00", false, "es"))
-	want := "Listo, lo pasé para hoy a las 12:30."
-	if got := v.i36Corrected(t, i36Now, res.UnitID, "2026-10-16T12:30:00-03:00", "es"); got != want {
-		t.Errorf("reply = %q, want %q", got, want)
+	for name, tc := range map[string]struct{ to, want string }{
+		"ahead":       {"2026-10-16T12:30:00-03:00", "Listo, lo pasé para hoy a las 12:30."},
+		"behind":      {"2026-10-16T10:30:00-03:00", "Listo, lo pasé para hoy a las 10:30."},
+		"too close":   {"2026-10-16T10:51:00-03:00", "Listo, lo pasé para hoy a las 10:51."},
+		"yesterday":   {"2026-10-15T09:00:00-03:00", "Listo, lo pasé para ayer a las 9:00."},
+		"another day": {"2026-10-18T09:00:00-03:00", "Listo, lo pasé para pasado mañana a las 9:00."},
+	} {
+		t.Run(name, func(t *testing.T) {
+			v := newI36Vault()
+			res := v.say(t, i36Now, i36Reading("task", "2026-10-16T12:00:00-03:00", false, "es"))
+			if got := v.i36Corrected(t, i36Now, res.UnitID, tc.to, "es"); got != tc.want {
+				t.Errorf("reply = %q, want %q", got, tc.want)
+			}
+		})
 	}
 }
 
-// TestI36_ACorrectionThatLeavesNoRingPromisesNone: moved to a time whose lead is
-// behind, an asked reminder that had rung or been armed ends with no row, and the
-// reply does not say when it rings.
-func TestI36_ACorrectionThatLeavesNoRingPromisesNone(t *testing.T) {
+// TestI36_ACorrectionThatLeavesNoRingSaysSo (client ruling 2026-12-03): an asked
+// reminder a correction leaves with no ring is not cancelled in silence. The reply
+// says Nooma did not set one, as a capture's refusal says it, with the reason in
+// the person's language, and never promises a ring beside it.
+func TestI36_ACorrectionThatLeavesNoRingSaysSo(t *testing.T) {
+	for name, tc := range map[string]struct {
+		first    string // the request the unit was captured with, armed ahead
+		to       string // the correction
+		language string
+		want     string
+	}{
+		"the corrected time is behind, Spanish": {
+			"2026-10-16T12:00:00-03:00", "2026-10-16T10:30:00-03:00", "es",
+			"Listo, lo pasé para hoy a las 10:30. Ya no te puedo avisar: esa hora ya pasó.",
+		},
+		"the corrected time is behind, English": {
+			"2026-10-16T12:00:00-03:00", "2026-10-16T10:30:00-03:00", "en",
+			"Done, I moved it to today at 10:30. I can't remind you anymore: that time has already passed.",
+		},
+		"the corrected time is yesterday, Spanish": {
+			"2026-10-16T12:00:00-03:00", "2026-10-15T09:00:00-03:00", "es",
+			"Listo, lo pasé para ayer a las 9:00. Ya no te puedo avisar: esa hora ya pasó.",
+		},
+		"a request refused as past, corrected to another past time": {
+			"2026-10-16T10:20:00-03:00", "2026-10-16T10:30:00-03:00", "es",
+			"Listo, lo pasé para hoy a las 10:30. No te puedo avisar: esa hora ya pasó.",
+		},
+		"a request refused as past, corrected to another past time, English": {
+			"2026-10-16T10:20:00-03:00", "2026-10-16T10:30:00-03:00", "en",
+			"Done, I moved it to today at 10:30. I can't remind you: that time has already passed.",
+		},
+		"every lead behind and nothing at once, Spanish": {
+			"2026-10-16T12:00:00-03:00", "2026-10-16T10:51:00-03:00", "es",
+			"Listo, lo pasé para hoy a las 10:51. Ya no te puedo avisar: queda muy poco tiempo para esa hora.",
+		},
+		"every lead behind and nothing at once, English": {
+			"2026-10-16T12:00:00-03:00", "2026-10-16T10:51:00-03:00", "en",
+			"Done, I moved it to today at 10:51. I can't remind you anymore: too little time is left before it.",
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			v := newI36Vault()
+			res := v.say(t, i36Now, i36Reading("task", tc.first, true, tc.language))
+			got := v.i36Corrected(t, i36Now, res.UnitID, tc.to, tc.language)
+			if got != tc.want {
+				t.Errorf("reply = %q, want %q", got, tc.want)
+			}
+			if strings.Contains(got, "Te aviso") || strings.Contains(got, "I'll remind you") {
+				t.Errorf("reply = %q promises a ring beside the sentence that says there is none", got)
+			}
+		})
+	}
+}
+
+// TestI36_AnAskedEventOrADayLeftWithNoRingSaysSo: an asked event is armed with its
+// leads beside the asked ring, and a correction that leaves it none says Nooma can no
+// longer remind, never "right away"; a day alone whose reminder hour has gone by says
+// that, since there is no clock time to be short of (client rulings 2026-12-03).
+func TestI36_AnAskedEventOrADayLeftWithNoRingSaysSo(t *testing.T) {
+	const evening = "2026-10-22T20:00:00-03:00"
+	for name, tc := range map[string]struct{ first, to, language, want string }{
+		"an event moved to a time past, Spanish": {evening, "2026-10-16T10:30:00-03:00", "es",
+			"Listo, lo pasé para hoy a las 10:30. Ya no te puedo avisar: esa hora ya pasó."},
+		"an event moved to a time past, English": {evening, "2026-10-16T10:30:00-03:00", "en",
+			"Done, I moved it to today at 10:30. I can't remind you anymore: that time has already passed."},
+		"an event with every lead behind, Spanish": {evening, "2026-10-16T10:51:00-03:00", "es",
+			"Listo, lo pasé para hoy a las 10:51. Ya no te puedo avisar: queda muy poco tiempo para esa hora."},
+		"an event with every lead behind, English": {evening, "2026-10-16T10:51:00-03:00", "en",
+			"Done, I moved it to today at 10:51. I can't remind you anymore: too little time is left before it."},
+		"an event's day alone moved to yesterday": {evening, "2026-10-15", "es",
+			"Listo, lo pasé para ayer. Ya no te puedo avisar: esa hora ya pasó."},
+		"an event's day alone moved to today after its hour, Spanish": {evening, "2026-10-16", "es",
+			"Listo, lo pasé para hoy. Ya no te puedo avisar: el aviso de hoy era a las 9:00."},
+		"an event's day alone moved to today after its hour, English": {evening, "2026-10-16", "en",
+			"Done, I moved it to today. I can't remind you anymore: today's reminder was at 9:00."},
+	} {
+		t.Run(name, func(t *testing.T) {
+			v := newI36Vault()
+			res := v.say(t, i36Now, i36EventReading(tc.first, true, tc.language))
+			got := v.i36EventCorrected(t, i36Now, res.UnitID, tc.to, tc.language)
+			if got != tc.want {
+				t.Errorf("reply = %q, want %q", got, tc.want)
+			}
+		})
+	}
+	for name, tc := range map[string]struct{ first, to, language, want string }{
+		"a day alone task moved to today after its hour, Spanish": {"2026-10-22", "2026-10-16", "es",
+			"Listo, lo pasé para hoy. Ya no te puedo avisar: el aviso de hoy era a las 9:00."},
+		"a day alone task moved to today after its hour, English": {"2026-10-22", "2026-10-16", "en",
+			"Done, I moved it to today. I can't remind you anymore: today's reminder was at 9:00."},
+		"a day alone task moved to yesterday": {"2026-10-22", "2026-10-15", "es",
+			"Listo, lo pasé para ayer. Ya no te puedo avisar: esa hora ya pasó."},
+	} {
+		t.Run(name, func(t *testing.T) {
+			v := newI36Vault()
+			res := v.say(t, i36Now, i36Reading("task", tc.first, true, tc.language))
+			if got := v.i36Corrected(t, i36Now, res.UnitID, tc.to, tc.language); got != tc.want {
+				t.Errorf("reply = %q, want %q", got, tc.want)
+			}
+		})
+	}
+}
+
+// TestI36_ADayAloneWhoseReminderHourWentByNamesThatHourAllDay: a day alone corrected
+// to today after its reminder hour has no clock time to be short of, at any moment of
+// the day: the reason is the hour it had, as configured, even in the last minutes of
+// the day when the at-once margin is what keeps a capture from ringing (the margin
+// is 7 minutes: 23:52 leaves 8, 23:55 leaves 5), for a task and for an event, and
+// for a unit that never had a reminder.
+func TestI36_ADayAloneWhoseReminderHourWentByNamesThatHourAllDay(t *testing.T) {
+	const evening = "2026-10-22T20:00:00-03:00"
+	thirteenThirty := ptr("13:30")
+	for name, tc := range map[string]struct {
+		now      time.Time
+		hour     *string
+		first    string // a task day alone when set, else the event
+		language string
+		want     string
+	}{
+		"a task, 14:50, the default hour":            {i36At(16, 14, 50), nil, "2026-10-22", "es", "Listo, lo pasé para hoy. Ya no te puedo avisar: el aviso de hoy era a las 9:00."},
+		"a task, 14:50, a configured hour":           {i36At(16, 14, 50), thirteenThirty, "2026-10-22", "es", "Listo, lo pasé para hoy. Ya no te puedo avisar: el aviso de hoy era a las 13:30."},
+		"an event, 14:50, a configured hour":         {i36At(16, 14, 50), thirteenThirty, "", "en", "Done, I moved it to today. I can't remind you anymore: today's reminder was at 13:30."},
+		"a task, 23:52, an at-once ring dropped":     {i36At(16, 23, 52), nil, "2026-10-22", "es", "Listo, lo pasé para hoy. Ya no te puedo avisar: el aviso de hoy era a las 9:00."},
+		"a task, 23:55, inside the at-once margin":   {i36At(16, 23, 55), nil, "2026-10-22", "es", "Listo, lo pasé para hoy. Ya no te puedo avisar: el aviso de hoy era a las 9:00."},
+		"a task, 23:55, English":                     {i36At(16, 23, 55), nil, "2026-10-22", "en", "Done, I moved it to today. I can't remind you anymore: today's reminder was at 9:00."},
+		"an event, 23:52":                            {i36At(16, 23, 52), nil, "", "es", "Listo, lo pasé para hoy. Ya no te puedo avisar: el aviso de hoy era a las 9:00."},
+		"an event, 23:55, inside the at-once margin": {i36At(16, 23, 55), nil, "", "es", "Listo, lo pasé para hoy. Ya no te puedo avisar: el aviso de hoy era a las 9:00."},
+		"an event, 23:55, a configured hour":         {i36At(16, 23, 55), thirteenThirty, "", "en", "Done, I moved it to today. I can't remind you anymore: today's reminder was at 13:30."},
+	} {
+		t.Run(name, func(t *testing.T) {
+			v := newI36Vault()
+			if tc.hour != nil {
+				cfg := memrepo.NewConfig()
+				cfg.SeedConfig(t, ports.VaultConfig{DateOnlyReminderAt: tc.hour})
+				v.cfg = cfg
+			}
+			var got string
+			if tc.first == "" {
+				res := v.say(t, i36Now, i36EventReading(evening, true, tc.language))
+				got = v.i36EventCorrected(t, tc.now, res.UnitID, "2026-10-16", tc.language)
+			} else {
+				res := v.say(t, i36Now, i36Reading("task", tc.first, true, tc.language))
+				got = v.i36Corrected(t, tc.now, res.UnitID, "2026-10-16", tc.language)
+			}
+			if got != tc.want {
+				t.Errorf("reply = %q, want %q", got, tc.want)
+			}
+		})
+	}
+}
+
+// TestI36_ADayAloneJustBeforeMidnightIsNotToldItNeverHadAReminder: a request refused
+// as past, corrected to today as a day alone in the last minutes of the day, has no
+// reminder to have lost: it is told "I can't remind you", with the hour the day's reminder
+// had. Earlier in the day the same correction arms it at once, and a ring still ahead
+// at its hour is said as ever.
+func TestI36_ADayAloneJustBeforeMidnightIsNotToldItNeverHadAReminder(t *testing.T) {
+	for name, tc := range map[string]struct {
+		now      time.Time
+		language string
+		want     string
+	}{
+		"23:56, Spanish":                      {i36At(16, 23, 56), "es", "Listo, lo pasé para hoy. No te puedo avisar: el aviso de hoy era a las 9:00."},
+		"23:56, English":                      {i36At(16, 23, 56), "en", "Done, I moved it to today. I can't remind you: today's reminder was at 9:00."},
+		"09:00 sharp, the hour is not behind": {i36At(16, 9, 0), "es", "Listo, lo pasé para hoy. Te aviso a las 9:00."},
+		"00:05, the hour is ahead":            {i36At(16, 0, 5), "es", "Listo, lo pasé para hoy. Te aviso a las 9:00."},
+	} {
+		t.Run(name, func(t *testing.T) {
+			v := newI36Vault()
+			res := v.say(t, i36At(15, 23, 55), i36Reading("task", "2026-10-14", true, tc.language))
+			if got := v.i36Corrected(t, tc.now, res.UnitID, "2026-10-16", tc.language); got != tc.want {
+				t.Errorf("reply = %q, want %q", got, tc.want)
+			}
+		})
+	}
+}
+
+// TestI36_AReminderThatAlreadyRangCanNoLongerRemind: a unit whose reminder rang and
+// is no longer armed did have one, so a correction to a time already past says
+// Nooma can no longer remind them, not that it never could.
+func TestI36_AReminderThatAlreadyRangCanNoLongerRemind(t *testing.T) {
 	v := newI36Vault()
-	res := v.say(t, i36Now, i36Reading("task", "2026-10-16T12:00:00-03:00", true, "es"))
-	want := "Listo, lo pasé para hoy a las 10:50."
-	if got := v.i36Corrected(t, i36Now, res.UnitID, "2026-10-16T10:50:00-03:00", "es"); got != want {
+	res := v.say(t, i36Now, i36Reading("task", "2026-10-22", true, "es"))
+	v.pass(t, i36At(22, 9, 5))
+	want := "Listo, lo pasé para hoy a las 9:10. Ya no te puedo avisar: esa hora ya pasó."
+	if got := v.i36Corrected(t, i36At(22, 9, 30), res.UnitID, "2026-10-22T09:10:00-03:00", "es"); got != want {
 		t.Errorf("reply = %q, want %q", got, want)
 	}
 }

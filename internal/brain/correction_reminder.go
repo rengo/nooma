@@ -136,14 +136,27 @@ func (r correctionRunner) followAsked(ctx context.Context, target unit.Unit, at 
 	if err := w.apply(ctx, target, f, byID, at, body, true, now); err != nil {
 		return nil, err
 	}
-	return askedRing(f, leads, event, now), nil
+	ring := askedRing(f, leads, event, now)
+	if ring != nil && ring.None != prospection.RefusalNone {
+		ring.Never = len(armed) == 0 && len(oneShots) == 0
+		// A day alone corrected to today has no clock time to be short of, whichever
+		// reason the plan carries (the at-once margin gives a different one in the last
+		// minutes of the day): the reason is its reminder hour, which has gone by. An
+		// earlier day is past, and a later day's hour is still ahead.
+		if dayOnly && ring.None != prospection.RefusalAlreadyPast {
+			ring.DayOnly, ring.At = true, dayReminderAt(at, prefs.DateOnlyAt, now.Location())
+		}
+	}
+	return ring, nil
 }
 
 // askedRing is every reminder f arms for an asked unit, in the user's zone (now's),
 // earliest first (the plans are in firing order): the asked ring and, for an
-// event, the leads beside it, so the
-// reply names the set the unit really has and not one ring of it. nil when f arms
-// no asked reminder (its time is past, or every moment before it is the night). The
+// event, the leads beside it, so the reply names the set the unit really has and
+// not one ring of it. When f arms no asked reminder (its time is past, or every lead
+// is behind) the Ring says none is left, and why (None), so the reply tells the
+// person instead of the old reminder going in silence. nil when f has no plan of
+// an asked reminder at all, which is a recurring one. The
 // plans, not the rows, are what is said: a move that changed nothing wrote nothing
 // and still rings there. A recurring reminder's plan is not an asked one, so a
 // moved asked recurring reminder says no ring: it rings at the instant named.
@@ -159,7 +172,7 @@ func askedRing(f prospection.Following, ownLeads []int, event bool, now time.Tim
 		}
 	}
 	if !asked {
-		return nil
+		return noRing(f, ownLeads, event)
 	}
 	ring := &Ring{At: arms[0].FireAt, About: arms[0].About.In(now.Location()),
 		DayOnly: dayOnly, Immediate: arms[0].Immediate, OwnLeads: ownLeads, Event: event}
@@ -167,6 +180,29 @@ func askedRing(f prospection.Following, ownLeads []int, event bool, now time.Tim
 		ring.Later = append(ring.Later, p.FireAt)
 	}
 	return ring
+}
+
+// noRing is the Ring of an asked unit whose follow arms no asked reminder: the
+// reason its one ArmNothing plan carries. A plan with none is an asked ring
+// every lead of which is behind, once a correction's at-once reminder is dropped
+// (prospection.FollowAsked). nil for a follow that is not that, which a recurring
+// reminder's is.
+func noRing(f prospection.Following, ownLeads []int, event bool) *Ring {
+	if len(f.Plans) != 1 || f.Plans[0].What != prospection.ArmNothing {
+		return nil
+	}
+	why := f.Plans[0].Why
+	if why == prospection.RefusalNone {
+		why = prospection.RefusalLeadsBehind
+	}
+	return &Ring{OwnLeads: ownLeads, Event: event, None: why}
+}
+
+// dayReminderAt is when a day alone's reminder rings: at's local day at the
+// date-only hour, in zone.
+func dayReminderAt(at time.Time, hour prospection.TimeOfDay, zone *time.Location) time.Time {
+	y, m, d := at.In(zone).Date()
+	return time.Date(y, m, d, hour.Hour, hour.Minute, 0, 0, zone)
 }
 
 // latestWasDayOnly is whether the unit's latest reminder was set for a day alone.

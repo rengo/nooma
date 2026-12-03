@@ -1143,9 +1143,32 @@ command, it is answered once.
      día a las 9:00"), leads the message named as it named them ("Te aviso 15 minutos
      antes."): that sentence is also the one that names the reminders of a correction that
      sets the event's leads (below), so a move that sets them says its rings once.
-     A correction that leaves no asked reminder, a unit nobody asked about, and a moved asked **recurring** reminder (it rings at the instant named, and its
-     plan is not an asked one) say nothing of one; a remind-me that moves the item names its
-     rings as ADR-0043 says and never this sentence beside them.
+     **A correction that leaves an asked unit no reminder says so** (client ruling of
+     2026-12-03). When the instant it moved to is already past, or every lead is behind with
+     nothing to ring at once (a correction never does), the old reminder is not cancelled in
+     silence: the answer adds, after the move, that Nooma can no longer remind, with a reason
+     (`Ring.None` carries it), whether the unit is a task or an event: "Listo, lo pasé para
+     hoy a las 10:30. Ya no te puedo avisar: esa hora ya pasó."; "Done, I moved it to today
+     at 10:51. I can't remind you anymore: too little time is left before it."
+     (`phrase.Set.NoRingLeft`). The reasons are the capture's for a time passed
+     (`RefusalPast`) and for one too close (`RefusalTooLate`); every lead behind reads as
+     "too close", which also covers a unit with hours left whose asked lead (`remind_me_lead`,
+     configurable) is longer than the time left. **A day alone has no clock time to be short
+     of**, so when it is corrected to today after its date-only hour, whichever reason the plan
+     carries (in the last minutes of the day, the at-once margin of 7 minutes gives a
+     different one), the reason is that hour: "Ya no te puedo avisar: el aviso de hoy era a las
+     9:00."; "I can't remind you anymore: today's reminder was at 9:00." (the hour is the
+     configured date-only hour, `phrase.Set.DayRingBehind`). Only today's is ever said: a day
+     already over is past, and a later day's hour is still ahead. A day alone moved to a day
+     already over says "esa hora ya pasó", the capture's wording.
+     A unit that never had a reminder at any status (a request refused, then corrected to
+     another time that does not work) is not told "anymore": "No te puedo avisar: esa hora ya
+     pasó."; "I can't remind you: that time has already passed." (`NoRingYet`, `Ring.Never`).
+     There is no night reason: an asked ring is exempt from the night. A unit nobody asked
+     about, and a moved asked **recurring** reminder (it rings at the instant named, and its
+     plan is not an asked one) say nothing of a reminder; a remind-me that moves the item names
+     its rings, or why none was set, as ADR-0043 says and never this sentence beside them. A
+     reply never says both a ring and that there is none, whichever order its cases are read in.
      **A follow-up can set the event's own reminder leads** (I40,
      [ADR-0038](adr/0038-an-event-can-carry-its-own-reminder-leads.md)). Beside a chat
      `referent`, the classification may carry `reminder_leads_minutes`: every lead the message
