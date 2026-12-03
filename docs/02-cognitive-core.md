@@ -1145,7 +1145,8 @@ command, it is answered once.
      sets the event's leads (below), so a move that sets them says its rings once.
      **A correction that leaves an asked unit no reminder says so** (client ruling of
      2026-12-03). When the instant it moved to is already past, or every lead is behind with
-     nothing to ring at once (a correction never does), the old reminder is not cancelled in
+     nothing to ring at once (a correction of a unit that had a reminder never does; only the first
+     correction of one that never had any can, I29), the old reminder is not cancelled in
      silence: the answer adds, after the move, that Nooma can no longer remind, with a reason
      (`Ring.None` carries it), whether the unit is a task or an event: "Listo, lo pasé para
      hoy a las 10:30. Ya no te puedo avisar: esa hora ya pasó."; "Done, I moved it to today
@@ -1155,8 +1156,8 @@ command, it is answered once.
      "too close", which also covers a unit with hours left whose asked lead (`remind_me_lead`,
      configurable) is longer than the time left. **A day alone has no clock time to be short
      of**, so when it is corrected to today after its date-only hour, whichever reason the plan
-     carries (in the last minutes of the day, the at-once margin of 7 minutes gives a
-     different one), the reason is that hour: "Ya no te puedo avisar: el aviso de hoy era a las
+     carries (in the last minutes of the day, the at-once margin, `at_once_margin_minutes`
+     (§13), gives a different one), the reason is that hour: "Ya no te puedo avisar: el aviso de hoy era a las
      9:00."; "I can't remind you anymore: today's reminder was at 9:00." (the hour is the
      configured date-only hour, `phrase.Set.DayRingBehind`). Only today's is ever said: a day
      already over is past, and a later day's hour is still ahead. A day alone moved to a day
