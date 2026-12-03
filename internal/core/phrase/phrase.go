@@ -81,6 +81,14 @@ type Set struct {
 	RefusalNoDate  string
 	RefusalPast    string
 	RefusalTooLate string
+	// NoRingLeft and NoRingYet say an asked reminder a correction moved has no ring
+	// left, one %s, the reason (RefusalPast, RefusalTooLate). NoRingLeft is for a unit
+	// that had a reminder, which can no longer remind; NoRingYet for one that never
+	// had one (a request refused, then corrected), where "anymore" would be false.
+	NoRingLeft, NoRingYet string
+	// RefusalDayHour is the reason for a day alone corrected to today whose reminder
+	// cannot ring: its hour has gone by. It takes the hour (Clock) (DayRingBehind).
+	RefusalDayHour string
 
 	// TimerSet answers a timer: one %s, when it rings, which for a timer is also
 	// what it is about (its hour alone on the day it was set, else its day and hour).
@@ -265,6 +273,9 @@ var sets = map[classify.Language]Set{
 		RefusalNoDate:  "no time was given, and guessing one is worse than not setting a reminder at all",
 		RefusalPast:    "that time has already passed",
 		RefusalTooLate: "too little time is left before it",
+		RefusalDayHour: "today's reminder was %s",
+		NoRingLeft:     "I can't remind you anymore: %s.",
+		NoRingYet:      "I can't remind you: %s.",
 
 		TimerSet: "Sure, I'll remind you %s.",
 
@@ -377,6 +388,9 @@ var sets = map[classify.Language]Set{
 		RefusalNoDate:  "no se indicó ninguna hora, y adivinarla es peor que no poner el recordatorio",
 		RefusalPast:    "esa hora ya pasó",
 		RefusalTooLate: "queda muy poco tiempo para esa hora",
+		RefusalDayHour: "el aviso de hoy era %s",
+		NoRingLeft:     "Ya no te puedo avisar: %s.",
+		NoRingYet:      "No te puedo avisar: %s.",
 
 		TimerSet: "Listo, te aviso %s.",
 
@@ -529,6 +543,14 @@ func (s Set) TimerCancelledLine(fire, now time.Time, text *string) string {
 func sameDay(fire, now time.Time) bool {
 	now = now.In(fire.Location())
 	return fire.Year() == now.Year() && fire.YearDay() == now.YearDay()
+}
+
+// DayRingBehind says why a day alone corrected to today cannot be reminded: its
+// reminder, due at ring (the date-only hour, as configured, in the user's zone), has
+// gone by. Only today's is ever said: an earlier day is past and a later day's hour is
+// still ahead. It is a reason, for NoRingLeft or NoRingYet.
+func (s Set) DayRingBehind(ring time.Time) string {
+	return fmt.Sprintf(s.RefusalDayHour, s.Clock(ring))
 }
 
 // RingsAt says when one reminder rings, as the sentence RemindYou frames: right

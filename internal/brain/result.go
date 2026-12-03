@@ -271,8 +271,9 @@ type Correction struct {
 	// About is the event instant Reminders are before, in the user's zone.
 	About time.Time
 	// Rings is when the asked unit this correction moved, or armed for the first
-	// time, now rings; nil when the unit is not asked or no ring is left. The reply
-	// says it (client ruling of 2026-12-02).
+	// time, now rings; nil when the unit is not asked. A Ring whose None is set
+	// says no ring is left, and why. The reply says either (client rulings of
+	// 2026-12-02 and 2026-12-03).
 	Rings *Ring
 	// Closed is the name (title, else content) of the task a chat follow-up
 	// said was done and that this capture closed (ADR-0040); empty otherwise.
@@ -307,6 +308,17 @@ type Ring struct {
 	Immediate bool
 	OwnLeads  []int
 	Event     bool
+	// None is why no reminder is left, when none is: the instant is behind
+	// (prospection.RefusalAlreadyPast), or every lead is behind and a correction
+	// rings nothing at once (RefusalLeadsBehind, RefusalTooLate). Empty for a Ring
+	// that rings. An asked ring is exempt from the night, so that is never the reason.
+	// For a day alone corrected to today, DayOnly is set and At is the day's reminder
+	// instant (its date-only hour), which has gone by, whichever reason the plan has.
+	None prospection.Refusal
+	// Never is set with None when the unit had no reminder at any status before the
+	// correction (a request refused, then corrected): the reply cannot say Nooma can
+	// no longer remind a person it never could.
+	Never bool
 }
 
 // ErrUnknownReferent reports a capture whose explicit referent names no

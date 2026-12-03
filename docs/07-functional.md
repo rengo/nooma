@@ -109,7 +109,9 @@ is on the 15th.
    unit's reminders as a fresh capture of the new date would, and the answer names the new
    instant ("Listo, lo pasé para el martes 20 de octubre a las 11:00."), and, for an item you asked
    to be reminded of, when the reminder now rings ("Te aviso a las 10:45."), or, for an event, every ring it
-   now has ("Te aviso el día anterior, unas horas antes y 15 minutos antes."). Right after an event, "avisame solo 1 hora antes"
+   now has ("Te aviso el día anterior, unas horas antes y 15 minutos antes."). If the correction
+   leaves you no reminder (the new time already passed, too close, or a day whose reminder hour has gone by), the answer says
+   so instead of dropping it in silence ("Ya no te puedo avisar: esa hora ya pasó."). Right after an event, "avisame solo 1 hora antes"
    gives that event its own reminders, one hour before, and the answer says so ("Te aviso 1 hora
    antes."); they stay when it moves or your preferences change. Asked of something with no time
    of day, Nooma says it did not change the reminders (ADR-0038). "también 1 hora antes" adds

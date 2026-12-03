@@ -359,3 +359,101 @@ func TestRenderReply_AnUnarmedEventAtMidnightIsADayAlone(t *testing.T) {
 		}
 	}
 }
+
+// TestRenderReply_ACorrectionThatLeavesNoRingSaysSo (client ruling 2026-12-03):
+// an asked reminder a correction leaves with no ring is said as Nooma can no longer
+// remind them, with the reason in the person's language: the time already passed,
+// every lead behind with nothing sent at once, or, for a day alone, that the day's
+// reminder hour has gone by. A unit that never had a reminder is told "I can't
+// remind you", not "anymore". An asked event says it too, whatever the case order of
+// the reply: it never promises a ring beside it.
+//
+// Mutation: drop the no-ring case from the reply and each row fails; send
+// every reason to one sentence and the rows of the others fail; promise the
+// event's ring before the no-ring case and the Event rows fail.
+func TestRenderReply_ACorrectionThatLeavesNoRingSaysSo(t *testing.T) {
+	zone := time.FixedZone("UTC-3", -3*60*60)
+	at := time.Date(2026, 10, 16, 10, 51, 0, 0, zone)
+	told := time.Date(2026, 10, 16, 10, 50, 0, 0, zone)
+	today := time.Date(2026, 10, 16, 0, 0, 0, 0, zone)
+	nine := time.Date(2026, 10, 16, 9, 0, 0, 0, zone)
+	for _, tc := range []struct {
+		name  string
+		lang  classify.Language
+		ring  brain.Ring
+		moved *time.Time
+		want  string
+	}{
+		{"past, Spanish", classify.LanguageES, brain.Ring{None: prospection.RefusalAlreadyPast}, &at,
+			"Listo, lo pasé para hoy a las 10:51. Ya no te puedo avisar: esa hora ya pasó."},
+		{"past, English", classify.LanguageEN, brain.Ring{None: prospection.RefusalAlreadyPast}, &at,
+			"Done, I moved it to today at 10:51. I can't remind you anymore: that time has already passed."},
+		{"never had one, Spanish", classify.LanguageES, brain.Ring{None: prospection.RefusalAlreadyPast, Never: true}, &at,
+			"Listo, lo pasé para hoy a las 10:51. No te puedo avisar: esa hora ya pasó."},
+		{"never had one, English", classify.LanguageEN, brain.Ring{None: prospection.RefusalAlreadyPast, Never: true}, &at,
+			"Done, I moved it to today at 10:51. I can't remind you: that time has already passed."},
+		{"leads behind, Spanish", classify.LanguageES, brain.Ring{None: prospection.RefusalLeadsBehind}, &at,
+			"Listo, lo pasé para hoy a las 10:51. Ya no te puedo avisar: queda muy poco tiempo para esa hora."},
+		{"leads behind, English", classify.LanguageEN, brain.Ring{None: prospection.RefusalLeadsBehind}, &at,
+			"Done, I moved it to today at 10:51. I can't remind you anymore: too little time is left before it."},
+		{"an event, past, Spanish", classify.LanguageES, brain.Ring{None: prospection.RefusalAlreadyPast, Event: true}, &at,
+			"Listo, lo pasé para hoy a las 10:51. Ya no te puedo avisar: esa hora ya pasó."},
+		{"an event, leads behind, English", classify.LanguageEN, brain.Ring{None: prospection.RefusalLeadsBehind, Event: true}, &at,
+			"Done, I moved it to today at 10:51. I can't remind you anymore: too little time is left before it."},
+		{"a day alone whose hour went by today, Spanish", classify.LanguageES,
+			brain.Ring{None: prospection.RefusalLeadsBehind, DayOnly: true, At: nine}, &today,
+			"Listo, lo pasé para hoy. Ya no te puedo avisar: el aviso de hoy era a las 9:00."},
+		{"a day alone whose hour went by today, English", classify.LanguageEN,
+			brain.Ring{None: prospection.RefusalLeadsBehind, DayOnly: true, At: nine}, &today,
+			"Done, I moved it to today. I can't remind you anymore: today's reminder was at 9:00."},
+		{"a day alone too close to midnight for an at-once ring says the hour too", classify.LanguageES,
+			brain.Ring{None: prospection.RefusalTooLate, DayOnly: true, At: nine}, &today,
+			"Listo, lo pasé para hoy. Ya no te puedo avisar: el aviso de hoy era a las 9:00."},
+		{"an event day alone, never had one, Spanish", classify.LanguageES,
+			brain.Ring{None: prospection.RefusalLeadsBehind, DayOnly: true, At: nine, Event: true, Never: true}, &today,
+			"Listo, lo pasé para hoy. No te puedo avisar: el aviso de hoy era a las 9:00."},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			corr := brain.Correction{UnitID: "u", Fields: []correction.Field{correction.FieldDueAt}, MovedTo: tc.moved,
+				MovedToDayOnly: tc.moved == &today, Rings: &tc.ring}
+			if got := RenderReply(brain.CaptureResult{Outcome: brain.OutcomeCorrected, Language: tc.lang, At: told, Correction: &corr}); got != tc.want {
+				t.Errorf("reply = %q, want %q", got, tc.want)
+			}
+		})
+	}
+}
+
+// TestRenderReply_ANoRingSentenceNeverSitsBesideAnotherAboutReminders: a remind-me
+// that answered with its own refusal, or with a reminder it armed, says that and
+// not the no-ring sentence too: one sentence about reminders, never two. The
+// reasons differ on purpose, so the sentence said is the one the remind-me owns.
+func TestRenderReply_ANoRingSentenceNeverSitsBesideAnotherAboutReminders(t *testing.T) {
+	zone := time.FixedZone("UTC-3", -3*60*60)
+	at := time.Date(2026, 10, 16, 10, 51, 0, 0, zone)
+	told := time.Date(2026, 10, 16, 10, 50, 0, 0, zone)
+	corr := brain.Correction{UnitID: "u", Fields: []correction.Field{correction.FieldEventAt}, MovedTo: &at,
+		Rings: &brain.Ring{None: prospection.RefusalAlreadyPast, Event: true}}
+	for name, tc := range map[string]struct {
+		result brain.CaptureResult
+		want   string
+	}{
+		"a refused remind-me": {brain.CaptureResult{ArmRefused: &brain.ArmRefused{Why: prospection.RefusalAlreadyPast}},
+			"Listo, lo pasé para hoy a las 10:51. Lo anoté, pero no te puse aviso: esa hora ya pasó."},
+		"an armed remind-me": {brain.CaptureResult{Armed: &brain.Armed{What: prospection.ArmTrigger, FireAt: at.Add(time.Hour), About: at.Add(2 * time.Hour)}},
+			"Listo, lo pasé para hoy a las 10:51. Te aviso unas horas antes."},
+	} {
+		t.Run(name, func(t *testing.T) {
+			tc.result.Outcome, tc.result.Language, tc.result.At, tc.result.Correction = brain.OutcomeCorrected, classify.LanguageES, told, &corr
+			got := RenderReply(tc.result)
+			if got != tc.want {
+				t.Errorf("reply = %q, want %q", got, tc.want)
+			}
+			if strings.Contains(got, "Ya no te puedo avisar") {
+				t.Errorf("reply = %q says the no-ring sentence beside the remind-me's own", got)
+			}
+			if n := strings.Count(got, "aviso"); n != 1 {
+				t.Errorf("reply = %q names reminders %d times, want once", got, n)
+			}
+		})
+	}
+}

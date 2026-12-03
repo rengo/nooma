@@ -36,3 +36,27 @@ func TestSet_RingsAt_SaysWhenAReminderRingsInEachLanguage(t *testing.T) {
 		})
 	}
 }
+
+// TestSet_DayRingBehind_NamesTheHourTodaysReminderWas: why a day alone's reminder
+// cannot ring after a correction to today is that its hour has gone by, said with the
+// hour as configured, in each language. An earlier day is past and a later day's hour
+// is still ahead, so only today's is ever said.
+func TestSet_DayRingBehind_NamesTheHourTodaysReminderWas(t *testing.T) {
+	zone := time.FixedZone("ART", -3*60*60)
+	for name, tc := range map[string]struct {
+		ring   time.Time
+		en, es string
+	}{
+		"the default hour": {time.Date(2026, 10, 16, 9, 0, 0, 0, zone), "today's reminder was at 9:00", "el aviso de hoy era a las 9:00"},
+		"a configured one": {time.Date(2026, 10, 16, 13, 30, 0, 0, zone), "today's reminder was at 13:30", "el aviso de hoy era a las 13:30"},
+		"one o'clock":      {time.Date(2026, 10, 16, 1, 0, 0, 0, zone), "today's reminder was at 1:00", "el aviso de hoy era a la 1:00"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			for lang, want := range map[classify.Language]string{classify.LanguageEN: tc.en, classify.LanguageES: tc.es} {
+				if got := For(lang).DayRingBehind(tc.ring); got != want {
+					t.Errorf("%s: %q, want %q", lang, got, want)
+				}
+			}
+		})
+	}
+}

@@ -164,10 +164,19 @@ func RenderReply(result brain.CaptureResult) string {
 		// An asked reminder the correction moved, or armed for the first time,
 		// says when it now rings: the person asked to be reminded, and the time
 		// they corrected is not the time the reminder comes.
-		case c.Rings != nil && c.Rings.Event:
+		// An asked reminder left with no ring says so, as a capture says the one it
+		// did not set, and never beside a sentence that promises a ring (client
+		// ruling of 2026-12-03).
+		case c.Rings != nil && c.Rings.None != prospection.RefusalNone:
+			frame := say.NoRingLeft
+			if c.Rings.Never {
+				frame = say.NoRingYet
+			}
+			said = append(said, fmt.Sprintf(frame, noRingReason(say, *c.Rings)))
+		case c.Rings != nil && c.Rings.None == prospection.RefusalNone && c.Rings.Event:
 			said = append(said, fmt.Sprintf(say.RemindYou, leadsSaid(say, result.At, c.Rings.About, c.Rings.At, c.Rings.Later,
 				c.Rings.Immediate, c.Rings.DayOnly, c.Rings.OwnLeads)))
-		case c.Rings != nil:
+		case c.Rings != nil && c.Rings.None == prospection.RefusalNone:
 			said = append(said, say.RingsAt(c.Rings.At, result.At, c.Rings.Immediate))
 		}
 		if len(said) == 0 {
@@ -294,6 +303,21 @@ func leadsSaid(say phrase.Set, told, about, first time.Time, later []time.Time, 
 		return say.NamedLeads(about, own, fires...)
 	}
 	return say.Leads(immediate, told, about, fires...)
+}
+
+// noRingReason is why a corrected asked reminder has no ring, in the person's
+// language: the capture's own words for a time already passed or too close. Every
+// lead behind reads as too little time, as an asked reminder refused at capture does,
+// except a day alone's, which has no clock time to be short of: its reminder hour
+// has gone by, and that is said.
+func noRingReason(say phrase.Set, ring brain.Ring) string {
+	switch {
+	case ring.None == prospection.RefusalAlreadyPast:
+		return say.RefusalPast
+	case ring.DayOnly:
+		return say.DayRingBehind(ring.At)
+	}
+	return say.RefusalTooLate
 }
 
 // refusalReason renders why nothing was scheduled, in the person's
