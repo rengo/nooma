@@ -130,6 +130,24 @@ func TestPendingQuestions_WriteOnlyVocabularyResolutions(t *testing.T) {
 		t.Fatalf("Reject: %v", err)
 	}
 
+	// The three the reminder questions add (migration 0017), reached through
+	// Ask and Resolve, the only channel that takes a resolution.
+	for _, q := range []struct {
+		ports.ReminderQuestion
+		resolution ports.QuestionResolution
+	}{
+		{ports.ReminderQuestion{ID: "q-answered", Kind: ports.QuestionKindRemindWhen, UnitID: "u-1"}, ports.QuestionAnswered},
+		{ports.ReminderQuestion{ID: "q-declined", Kind: ports.QuestionKindWhichReminder, UnitID: "u-1"}, ports.QuestionDeclined},
+		{ports.ReminderQuestion{ID: "q-restored", Kind: ports.QuestionKindUndo, UnitID: "u-1"}, ports.QuestionRestored},
+	} {
+		if _, err := questions.Ask(ctx, q.ReminderQuestion, now); err != nil {
+			t.Fatalf("Ask(%s): %v", q.ID, err)
+		}
+		if err := questions.Resolve(ctx, q.ID, q.resolution, now); err != nil {
+			t.Fatalf("Resolve(%s, %s): %v", q.ID, q.resolution, err)
+		}
+	}
+
 	vocabulary := map[string]bool{}
 	for _, r := range ports.AllQuestionResolutions() {
 		vocabulary[string(r)] = true

@@ -134,23 +134,33 @@ CREATE TABLE decision_log (
 );
 CREATE INDEX idx_decision_log_occurred ON decision_log(occurred_at);
 
--- A question the brain asked and is waiting on (§4's Uncertain band, ADR-0027).
--- Three states, each a column rather than an inference: (asked_at NULL,
--- resolved_at NULL) = queued; (asked_at set, resolved_at NULL) = open;
--- (asked_at set, resolved_at set) = closed (resolution confirmed|rejected|
--- expired). relation_id carries deliberately NO foreign key: an audit row
+-- A question the brain asked and is waiting on: a relation it is unsure of
+-- (§4's Uncertain band, ADR-0027) or a reminder question (migration 0017,
+-- ADR-0031, ADR-0033). Three states, each a column rather than an inference:
+-- (asked_at NULL, resolved_at NULL) = queued, only ever a relation's; (asked_at
+-- set, resolved_at NULL) = open; (asked_at set, resolved_at set) = closed.
+-- relation_id and unit_id carry deliberately NO foreign key: an audit row
 -- must outlive its subject (RejectRelation deletes the relation the
 -- question was about), so the referential check moves to INSERT time
 -- instead (`WHERE EXISTS`), never a constraint that could cascade or block
 -- a delete.
+--
+-- A reminder question has a unit_id and no relation_id, and is born asked.
+-- `options` is the JSON its kind reads back: {"unit_ids": [...]} for
+-- which_reminder, {"unit_id": ..., "snapshot": ...} for undo. confirmed and
+-- rejected answer a relation; answered, declined and restored close a reminder
+-- question; expired closes any kind. At most one remind_when or which_reminder
+-- is unresolved at a time; an undo has its own slot (windows: doc 02 §13).
 CREATE TABLE pending_questions (
   id           TEXT PRIMARY KEY,
-  kind         TEXT NOT NULL,   -- relation (the only member m3e writes)
-  relation_id  TEXT NOT NULL,   -- relations(id); deliberately NOT a foreign key
-  created_at   TEXT NOT NULL,   -- when consolidation decided to ask
+  kind         TEXT NOT NULL,   -- relation|remind_when|which_reminder|undo
+  relation_id  TEXT,            -- relations(id); deliberately NOT a foreign key; NULL for a reminder question
+  unit_id      TEXT,            -- units(id) a reminder question is about; deliberately NOT a foreign key
+  options      TEXT,            -- JSON the kind reads back; NULL for a relation question
+  created_at   TEXT NOT NULL,   -- when the question was decided or asked
   asked_at     TEXT,            -- NULL = not yet surfaced in a digest
   resolved_at  TEXT,            -- NULL = still open
-  resolution   TEXT             -- confirmed|rejected|expired; NULL while open
+  resolution   TEXT             -- confirmed|rejected|expired|answered|declined|restored; NULL while open
 );
 
 -- The digest's queue: unasked, oldest first.

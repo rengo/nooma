@@ -101,6 +101,12 @@ var activityTitles = map[ports.DecisionAction]string{
 	ports.ActionCaptureTitleReminderRetexted:    "Reminder now says the title Nooma gave the entry",
 	ports.ActionCorrectionTitleReminderRetexted: "Reminder now says the title Nooma gave the entry",
 	ports.ActionTitleReminderRetexted:           "Reminder now says the title Nooma gave the entry overnight",
+	ports.ActionCaptureQuestionAsked:            "Question asked about a reminder",
+	ports.ActionCaptureQuestionAnswered:         "Reminder question answered",
+	ports.ActionCaptureQuestionExpired:          "Reminder question expired",
+	ports.ActionCaptureReminderUnbound:          "No reminder found to stop",
+	ports.ActionReminderStopped:                 "Reminder stopped",
+	ports.ActionReminderRestored:                "Reminder restored",
 }
 
 // activityTitle is a row's headline. A vault can hold actions the vocabulary

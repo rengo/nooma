@@ -481,7 +481,7 @@ func (v *i59DigestVault) recurringOf(id, title, content string) {
 func (v *i59DigestVault) question(from, to string) {
 	v.t.Helper()
 	v.questions.EnsureRelation(v.t, "rel-1", "same_topic", "a", "b", from, to)
-	if err := v.questions.Create(context.Background(), ports.PendingQuestion{ID: "q-1", RelationID: "rel-1", CreatedAt: i59Morning.Add(-time.Hour)}); err != nil {
+	if err := v.questions.Create(context.Background(), ports.PendingQuestion{ID: "q-1", Kind: ports.QuestionKindRelation, RelationID: "rel-1", CreatedAt: i59Morning.Add(-time.Hour)}); err != nil {
 		v.t.Fatal(err)
 	}
 }

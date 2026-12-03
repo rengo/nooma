@@ -1145,7 +1145,8 @@ command, it is answered once.
      sets the event's leads (below), so a move that sets them says its rings once.
      **A correction that leaves an asked unit no reminder says so** (client ruling of
      2026-12-03). When the instant it moved to is already past, or every lead is behind with
-     nothing to ring at once (a correction never does), the old reminder is not cancelled in
+     nothing to ring at once (a correction of a unit that had a reminder never does; only the first
+     correction of one that never had any can, I29), the old reminder is not cancelled in
      silence: the answer adds, after the move, that Nooma can no longer remind, with a reason
      (`Ring.None` carries it), whether the unit is a task or an event: "Listo, lo pasé para
      hoy a las 10:30. Ya no te puedo avisar: esa hora ya pasó."; "Done, I moved it to today
@@ -1155,8 +1156,8 @@ command, it is answered once.
      "too close", which also covers a unit with hours left whose asked lead (`remind_me_lead`,
      configurable) is longer than the time left. **A day alone has no clock time to be short
      of**, so when it is corrected to today after its date-only hour, whichever reason the plan
-     carries (in the last minutes of the day, the at-once margin of 7 minutes gives a
-     different one), the reason is that hour: "Ya no te puedo avisar: el aviso de hoy era a las
+     carries (in the last minutes of the day, the at-once margin, `at_once_margin_minutes`
+     (§13), gives a different one), the reason is that hour: "Ya no te puedo avisar: el aviso de hoy era a las
      9:00."; "I can't remind you anymore: today's reminder was at 9:00." (the hour is the
      configured date-only hour, `phrase.Set.DayRingBehind`). Only today's is ever said: a day
      already over is past, and a later day's hour is still ahead. A day alone moved to a day
@@ -2678,6 +2679,15 @@ LOAD is cared for (observable), emotions are not interpreted. If forced to choos
   nothing else remembers it, and a row that cannot be written stops the delete. When the write lands and its row or its learning signal cannot be
   written, the act stands and is not reported as a failure: the mirror says which part is
   missing.
+- **A question about a reminder is recorded at each step** (ADR-0031, ADR-0033). Beside a
+  relation's there are three kinds, `remind_when` ("¿Cuándo querés que te avise?"),
+  `which_reminder` and `undo`, each with its own window (§13). At most one `remind_when` or
+  `which_reminder` is open at a time: asking one closes the one it replaces as `expired`, and the
+  asker writes that row, `capture.question.expired`. An undo has a slot asking never closes.
+  **Reading a question never closes it**: one past its window is not returned, because a dry run
+  and Today may not write (I27); a pass that may write expires it, `check.question.expired`. The
+  other rows: `capture.question.asked` and `.answered`; `reminder.stopped` and `.restored` for a
+  stop and its undo; `capture.reminder.unbound` for a stop that found no reminder.
 - **Pull**: everything is recorded and explorable in the activity UI.
 - **Push**: only the big or the uncertain is proactively mentioned (low confidence or
   high-impact decision). "Cautious to capture, selective to speak", applied to its own
@@ -2799,6 +2809,10 @@ module; those that say *user-overridable* are the user's own preferences, stored
 | `max_event_lead_days` (`internal/core/prospection.MaxEventLeadDays`) | 30 — the furthest ahead of a timed event a user may set a reminder |
 | `default_remind_me_lead_minutes` (`internal/core/prospection.DefaultRemindMeLeadMinutes` + `ResolveReminderPrefs`) | 15 — minutes before a named time an asked one-shot reminder fires (ADR-0031). Overridable by `config.remind_me_lead_minutes` (1 minute to `max_event_lead_days` days) |
 | `at_once_margin_minutes` (`internal/core/prospection.AtOnceMarginMinutes`) | 7 — the least time that must remain before an asked reminder's instant, or the end of its day, for an at-once arming (at least that much: 7 minutes left arms, 6 refuses); one `proactive_check_interval` (5) plus 2 minutes of slack for a pass that runs late, and `test/conformance` asserts the margin is strictly above the interval because core cannot import the scheduler |
+| `ask_back_window_minutes` (`internal/core/prospection.AskBackWindowMinutes`) | 60 — how long a "¿Cuándo querés que te avise?" question stays open (§11). Chosen: the span in which a time given in the next message still answers the one that asked, and the one the phrasing set was recorded with; a longer wait lets a stray "mañana a las 10" set a reminder nobody asked for |
+| `which_reminder_window_minutes` (`internal/core/prospection.WhichReminderWindowMinutes`) | 60 — how long a "which reminder?" question stays open for its number. The same hour as the ask-back, and shorter than a night's delivery, so a late "2" never stops a reminder the list no longer shows |
+| `stop_undo_window_minutes` (`internal/core/prospection.StopUndoWindowMinutes`) | 10 — how long a stop can be taken back by "no, seguí" (ADR-0033). Time only: no other message or delivery closes it. Chosen: long enough for a user to read the reply and notice the mistake, short enough that a "no, seguí" later is a new request, not an undo |
+| `stop_reply_window_minutes` (`internal/core/prospection.StopReplyWindowMinutes`) | 120 — how far back a delivery still counts as the reminder a bare "no me lo recuerdes más" is about. Two hours: a reminder pushed this morning is still the one in the user's mind, one from last night is not |
 | `belief_reinforce_gain` (`internal/core/consolidation.BeliefReinforceGain`) | 0.10 — chosen; inherits `strengthen_gain`'s reinforcement-law argument above, no compatibility check attached (a different quantity, no fixed night count ties to it) |
 | `provider_timeout` (`internal/config.DefaultProviderTimeout`; per provider `timeout:` overrides) | 60 s — how long one provider call may take before it fails as a timeout (I32). A local model on modest hardware may need more |
 | `max_voice_seconds` (`internal/channels/telegram.MaxVoiceSeconds`) | 300 — the longest voice note Nooma transcribes (§5, ADR-0062); longer is refused before it is fetched. Chosen: a long thought, not a lecture, and it bounds one transcription's cost |

@@ -33,11 +33,12 @@ import (
 // Expire, Lapse, Reschedule write; Due, Undelivered, Delivered, ArmedForUnit,
 // ArmedUnitIDs read),
 // pendingquestionrepo.go (PendingQuestionRepo: Create, MarkAsked,
-// Confirm, Reject, Expire write; Unasked, Open read), staterepo.go
+// Confirm, Reject, Expire, Ask, Resolve write; Unasked, Open,
+// OpenReminderQuestion, OpenUndos, LatestOpenAskedAt read), staterepo.go
 // (StateRepo: OpenHypothesis writes; LastHypothesisAt, LatestEnergy
 // read), configrepo.go (ConfigRepo: RecordConsolidationRun and SetReminderPrefs
 // write; Load reads), decisionlog.go (DecisionLog: Record writes; Since and Before read) —
-// twenty-six distinct method names in total, recounted from the guards
+// twenty-eight distinct method names in total, recounted from the guards
 // below (m4c added RelationRepo's Upsert and Delete to design §3.6's
 // sixteen; fix-correction-date-follows added TriggerRepo's Reschedule;
 // ui-preferences added ConfigRepo's SetReminderPrefs; m4e2-admin added
@@ -210,7 +211,7 @@ func (g *i27Triggers) Reschedule(context.Context, string, ports.TriggerMove) err
 }
 
 // i27Questions wraps memrepo.PendingQuestions, failing on
-// PendingQuestionRepo's five write methods.
+// PendingQuestionRepo's seven write methods.
 type i27Questions struct {
 	*memrepo.PendingQuestions
 	t *testing.T
@@ -234,6 +235,18 @@ func (g *i27Questions) Reject(context.Context, string, time.Time) error {
 }
 func (g *i27Questions) Expire(context.Context, string, time.Time) error {
 	i27Fail(g.t, "PendingQuestionRepo", "Expire")
+	return nil
+}
+
+// Ask and Resolve are the reminder questions' writes (design-repeating D11);
+// OpenReminderQuestion, OpenUndos and LatestOpenAskedAt are reads, and Today
+// may call them.
+func (g *i27Questions) Ask(context.Context, ports.ReminderQuestion, time.Time) (*ports.AskedReminderQuestion, error) {
+	i27Fail(g.t, "PendingQuestionRepo", "Ask")
+	return nil, nil
+}
+func (g *i27Questions) Resolve(context.Context, string, ports.QuestionResolution, time.Time) error {
+	i27Fail(g.t, "PendingQuestionRepo", "Resolve")
 	return nil
 }
 
