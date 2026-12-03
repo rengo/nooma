@@ -4,15 +4,24 @@ import (
 	"context"
 	"errors"
 	"time"
+
+	"github.com/rengo/nooma/internal/core/prospection"
 )
 
-// QuestionKind is what a pending question is about. One member today
-// (relation) — the column exists from the first row so a second kind costs
-// a row rather than a migration (ADR-0027).
+// QuestionKind is what a pending question is about: a relation the nightly
+// job is unsure of (m3e), or one of the three questions Nooma asks about a
+// reminder (ADR-0031, ADR-0033).
 type QuestionKind string
 
-// QuestionKindRelation is the only QuestionKind member m3e writes.
-const QuestionKindRelation QuestionKind = "relation"
+// The QuestionKind vocabulary, migration 0017's column comment order. The
+// reminder kinds are core/prospection's strings, whose ReminderQuestionRules
+// gives each its window.
+const (
+	QuestionKindRelation      QuestionKind = "relation"
+	QuestionKindRemindWhen    QuestionKind = prospection.QuestionKindRemindWhen
+	QuestionKindWhichReminder QuestionKind = prospection.QuestionKindWhichReminder
+	QuestionKindUndo          QuestionKind = prospection.QuestionKindUndo
+)
 
 // AllQuestionKinds returns a fresh slice holding the QuestionKind vocabulary
 // members, in the order the constants above declare them.
@@ -22,7 +31,7 @@ const QuestionKindRelation QuestionKind = "relation"
 // is mutable by any importer, and a mutated result could defeat a
 // completeness check run from outside this package.
 func AllQuestionKinds() []QuestionKind {
-	return []QuestionKind{QuestionKindRelation}
+	return []QuestionKind{QuestionKindRelation, QuestionKindRemindWhen, QuestionKindWhichReminder, QuestionKindUndo}
 }
 
 // QuestionResolution is how a pending question stopped being open.
@@ -33,19 +42,36 @@ func AllQuestionKinds() []QuestionKind {
 // against reusing triggers for this store).
 type QuestionResolution string
 
-// The QuestionResolution vocabulary, migration 0004's own column comment
-// order.
+// The QuestionResolution vocabulary, migration 0017's column comment order.
+// confirmed and rejected are a relation's; answered and declined close a
+// remind_when or which_reminder; restored closes an undo; expired is any kind's.
 const (
 	QuestionConfirmed QuestionResolution = "confirmed"
 	QuestionRejected  QuestionResolution = "rejected"
 	QuestionExpired   QuestionResolution = "expired"
+	QuestionAnswered  QuestionResolution = "answered"
+	QuestionDeclined  QuestionResolution = "declined"
+	QuestionRestored  QuestionResolution = "restored"
 )
 
-// AllQuestionResolutions returns a fresh slice holding the three
+// Valid reports whether r is a member of AllQuestionResolutions.
+func (r QuestionResolution) Valid() bool {
+	for _, v := range AllQuestionResolutions() {
+		if v == r {
+			return true
+		}
+	}
+	return false
+}
+
+// AllQuestionResolutions returns a fresh slice holding the six
 // QuestionResolution members — see AllQuestionKinds for why it is a
 // function.
 func AllQuestionResolutions() []QuestionResolution {
-	return []QuestionResolution{QuestionConfirmed, QuestionRejected, QuestionExpired}
+	return []QuestionResolution{
+		QuestionConfirmed, QuestionRejected, QuestionExpired,
+		QuestionAnswered, QuestionDeclined, QuestionRestored,
+	}
 }
 
 // PendingQuestion is PendingQuestionRepo's WRITE shape. A question is
@@ -88,11 +114,32 @@ type RelationQuestion struct {
 	AskedAt *time.Time
 }
 
+// ReminderQuestion is the WRITE shape of a question about a reminder
+// (design-repeating D10, D11): Ask creates it already asked and open.
+type ReminderQuestion struct {
+	ID   string
+	Kind QuestionKind
+	// UnitID is the unit the question is about; not a foreign key, a question
+	// outlives its unit (ADR-0027).
+	UnitID string
+	// Options is the JSON the kind reads back, stored as given and never
+	// interpreted: {"unit_ids": [...]} for a which_reminder, {"unit_id": ...,
+	// "snapshot": ...} for an undo, empty for a remind_when.
+	Options string
+}
+
+// AskedReminderQuestion is a ReminderQuestion as the reads return it, with the
+// instant it was asked.
+type AskedReminderQuestion struct {
+	ReminderQuestion
+	AskedAt time.Time
+}
+
 // PendingQuestionRepo is the repository port over pending_questions — design
-// §3.2, ADR-0027.
+// §3.2, ADR-0027, and (design-repeating D11) the questions about a reminder.
 //
-// Seven methods, seven callers: Create (consolidate, when ProposeRelation's
-// Band is Uncertain), Unasked (the digest's queue read), Open
+// The first seven methods are the relation questions' (m3e), with seven
+// callers: Create (consolidate, when ProposeRelation's Band is Uncertain), Unasked (the digest's queue read), Open
 // (disambiguation AND the digest's own expiry sweep), MarkAsked (the
 // digest, after a successful send), Confirm/Reject (the check-in path),
 // Expire (the digest's expiry sweep). No method with no caller, and no
@@ -101,10 +148,10 @@ type RelationQuestion struct {
 // with no carve-out: a pending question is a state machine, never a
 // removal.
 //
-// No method takes a resolution parameter. That omission is deliberate: it
-// is the one channel through which an unvetted string could reach the
-// resolution column, which carries no CHECK constraint (no table in this
-// schema does) — m3b's own posture for its two vocabularies, applied here.
+// Confirm, Reject and Expire take no resolution parameter: each is the one
+// channel to its own literal. Resolve does take one and vets it against
+// AllQuestionResolutions: the column has no CHECK (no table here does), so the
+// port is the constraint.
 type PendingQuestionRepo interface {
 	// Create persists q. It returns ErrRelationNotFound when q.RelationID
 	// names no relation — the referential check moves to INSERT time
@@ -145,6 +192,38 @@ type PendingQuestionRepo interface {
 	// Expire sets resolved_at and resolution = expired — Confirm's own
 	// contract, for the digest's own expiry sweep (design §3.5, spec R7).
 	Expire(ctx context.Context, id string, at time.Time) error
+
+	// Ask creates a question about a reminder, already asked at `at`. At most
+	// one non-undo reminder question is open at a time: Ask expires the
+	// unresolved remind_when or which_reminder, whatever its window says, in the
+	// same transaction, and returns it as it was asked so the caller writes the
+	// expiry's decision row (D13). An undo has its own slot: asking one expires
+	// nothing, and asking another kind never expires an undo.
+	// ErrNotAReminderQuestion for a relation or unknown kind.
+	Ask(ctx context.Context, q ReminderQuestion, at time.Time) (expired *AskedReminderQuestion, err error)
+
+	// OpenReminderQuestion returns the open non-undo reminder question whose
+	// window, judged from now, has not passed (its last instant is still
+	// inside), or nil. A PURE READ (D11): a question past its window is hidden
+	// and stays unresolved, so a dry run and Today can call it. Expiry is
+	// Expire's, done by callers that may write.
+	OpenReminderQuestion(ctx context.Context, now time.Time) (*AskedReminderQuestion, error)
+
+	// OpenUndos returns the open undos still inside their window, most recently
+	// asked first, then id. A pure read too.
+	OpenUndos(ctx context.Context, now time.Time) ([]AskedReminderQuestion, error)
+
+	// Resolve closes an open question, compare-and-set on resolved_at IS NULL
+	// (S1): the caller that loses gets ErrQuestionClosed and does nothing.
+	// ErrQuestionNotFound for an unknown id; ErrQuestionResolutionInvalid,
+	// before any write, for a resolution outside AllQuestionResolutions.
+	Resolve(ctx context.Context, id string, resolution QuestionResolution, at time.Time) error
+
+	// LatestOpenAskedAt returns the newest asked_at among the unresolved
+	// questions of every kind, relations included, or nil when none was asked.
+	// It takes no clock and judges no window: a question past its window that
+	// nobody has expired yet still counts.
+	LatestOpenAskedAt(ctx context.Context) (*time.Time, error)
 }
 
 // Sentinel errors ports.PendingQuestionRepo implementations return.
@@ -156,4 +235,14 @@ var (
 	// ErrQuestionStatusConflict is returned by Confirm, Reject and Expire
 	// when the question's resolved_at is already set.
 	ErrQuestionStatusConflict = errors.New("pending question is no longer in the expected status")
+
+	// ErrQuestionClosed is ErrQuestionStatusConflict under the name D11 gives
+	// it: Resolve's answer when another path closed the question first.
+	ErrQuestionClosed = ErrQuestionStatusConflict
+
+	// ErrNotAReminderQuestion is Ask's answer to any other kind.
+	ErrNotAReminderQuestion = errors.New("not a reminder question kind")
+
+	// ErrQuestionResolutionInvalid is Resolve's answer to a non-member.
+	ErrQuestionResolutionInvalid = errors.New("not a question resolution")
 )

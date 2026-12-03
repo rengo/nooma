@@ -8,14 +8,17 @@ import (
 	"github.com/rengo/nooma/internal/ports"
 )
 
-// TestPendingQuestionVocabulariesMatchMigration0004Comments pins the two
-// vocabularies internal/ports declares for pending_questions to migration
-// 0004's own column comments — TestTriggerTimerVocabulariesMatchMigration0001Comments'
-// mechanism, applied to the table m3e added.
+// TestPendingQuestionVocabularyDDL pins the two vocabularies internal/ports
+// declares for pending_questions to the column comments of the table's latest
+// definition: migration 0017, which rebuilt it and added remind_when,
+// which_reminder and undo to the kinds and answered, declined and restored to
+// the resolutions. Migration 0004's comments are the first definition and stay
+// as they were published; the last one in the embedded set is the one in force.
+// The mechanism is TestTriggerTimerVocabulariesMatchMigration0001Comments'.
 //
 // These constants live in internal/ports, outside
 // calibration_doc_test.go's reach (§13 covers internal/core symbols only),
-// and migration 0004 carries NO CHECK constraint on either column — no
+// and the migrations carry NO CHECK constraint on either column — no
 // table in this schema does. So the SQL comment is their only other source
 // of truth, and this test is what makes "only" mean "one" rather than "two
 // that may drift".
@@ -23,7 +26,7 @@ import (
 // Order is part of the assertion, and the length is checked independently
 // so a silently dropped member fails even when the survivors are still in
 // order.
-func TestPendingQuestionVocabulariesMatchMigration0004Comments(t *testing.T) {
+func TestPendingQuestionVocabularyDDL(t *testing.T) {
 	sqlText := migrationSQLText(t)
 
 	t.Run("pending_questions.kind", func(t *testing.T) {
@@ -79,13 +82,13 @@ func TestPendingQuestionVocabulariesAreFreshSlices(t *testing.T) {
 // carries prose after its vocabulary.
 //
 // Migration 0001's comments are bare pipe-separated lists, so
-// columnCommentMembers splits them and stops. 0004's are not:
+// columnCommentMembers splits them and stops. pending_questions' are not:
 //
-//	kind         TEXT NOT NULL,   -- relation (the only member m3e writes)
-//	resolution   TEXT             -- confirmed|rejected|expired; NULL while open
+//	kind         TEXT NOT NULL,   -- relation|remind_when|which_reminder|undo
+//	resolution   TEXT             -- confirmed|rejected|expired|answered|declined|restored; NULL while open
 //
 // A published migration is never modified (CLAUDE.md), so reformatting
-// 0004 into 0001's shape is not available and this reads what is actually
+// one into 0001's shape is not available and this reads what is actually
 // there: the vocabulary runs to the first ";" or " (", and whatever follows
 // is a note to a human. Two delimiters and no more — a comment that needs a
 // third has drifted far enough from a vocabulary that it should fail here
@@ -93,7 +96,9 @@ func TestPendingQuestionVocabulariesAreFreshSlices(t *testing.T) {
 func columnCommentVocabulary(t *testing.T, sqlText, marker string) []string {
 	t.Helper()
 
-	idx := strings.Index(sqlText, marker)
+	// The last definition wins: 0017 rebuilt the table, and a later rebuild
+	// would be the one in force in turn.
+	idx := strings.LastIndex(sqlText, marker)
 	if idx == -1 {
 		t.Fatalf("column comment %q not found in the embedded migrations — nothing to check yet", marker)
 	}

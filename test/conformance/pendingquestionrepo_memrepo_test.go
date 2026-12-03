@@ -19,3 +19,13 @@ func TestPendingQuestionRepo_MemRepo(t *testing.T) {
 		return memrepo.NewPendingQuestions()
 	})
 }
+
+// TestReminderQuestions_MemRepo runs the reminder half of the same contract
+// (design-repeating D11, D12) against the in-memory fake, at L2; the SQLite
+// store answers it at L3.
+func TestReminderQuestions_MemRepo(t *testing.T) {
+	repocontract.RunReminderQuestions(t, func(t *testing.T) repocontract.PendingQuestionHarness {
+		t.Helper()
+		return memrepo.NewPendingQuestions()
+	})
+}

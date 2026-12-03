@@ -177,3 +177,12 @@ func TestPendingQuestionRepo_UnaskedAndOpenUsePartialIndexes(t *testing.T) {
 		}
 	}
 }
+
+// TestReminderQuestions_Contract runs the reminder half of the contract
+// against a real migrated vault, as the fake answers it at L2.
+func TestReminderQuestions_Contract(t *testing.T) {
+	repocontract.RunReminderQuestions(t, func(t *testing.T) repocontract.PendingQuestionHarness {
+		v := openTestVault(t)
+		return pendingQuestionHarness{PendingQuestionRepo: NewPendingQuestionRepo(v), v: v}
+	})
+}

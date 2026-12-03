@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/rengo/nooma/internal/core/prospection"
 	"github.com/rengo/nooma/internal/ports"
 )
 
@@ -26,7 +27,10 @@ type relationStub struct {
 // PendingQuestion's write shape deliberately excludes — askedAt, resolvedAt
 // and resolution are all written by a later transition, never by Create.
 type storedQuestion struct {
-	q          ports.PendingQuestion
+	q ports.PendingQuestion
+	// reminder is the unit and options of a reminder question, whose q holds
+	// only its id, kind and the instant it was asked.
+	reminder   ports.ReminderQuestion
 	askedAt    *time.Time
 	resolvedAt *time.Time
 	resolution ports.QuestionResolution
@@ -134,7 +138,8 @@ func (r *PendingQuestions) filtered(keep func(storedQuestion) bool, less func(a,
 
 	out := make([]ports.RelationQuestion, 0, len(r.questions))
 	for _, s := range r.questions {
-		if !keep(s) {
+		// A reminder question has no relation: it is not the digest's.
+		if s.q.Kind != ports.QuestionKindRelation || !keep(s) {
 			continue
 		}
 		rel, ok := r.relations[s.q.RelationID]
@@ -191,6 +196,113 @@ func (r *PendingQuestions) Reject(ctx context.Context, id string, at time.Time) 
 // Expire implements ports.PendingQuestionRepo.
 func (r *PendingQuestions) Expire(ctx context.Context, id string, at time.Time) error {
 	return r.resolve(id, at, ports.QuestionExpired)
+}
+
+// Ask implements ports.PendingQuestionRepo.
+func (r *PendingQuestions) Ask(_ context.Context, q ports.ReminderQuestion, at time.Time) (*ports.AskedReminderQuestion, error) {
+	if _, ok := prospection.ReminderQuestionRules(string(q.Kind)); !ok {
+		return nil, ports.ErrNotAReminderQuestion
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	var replaced *ports.AskedReminderQuestion
+	if q.Kind != ports.QuestionKindUndo {
+		for id, s := range r.questions {
+			if s.resolvedAt != nil || s.q.Kind == ports.QuestionKindRelation || s.q.Kind == ports.QuestionKindUndo {
+				continue
+			}
+			asked := r.asked(s)
+			if replaced == nil || asked.AskedAt.After(replaced.AskedAt) {
+				replaced = &asked
+			}
+			when := at
+			s.resolvedAt, s.resolution = &when, ports.QuestionExpired
+			r.questions[id] = s
+		}
+	}
+	when := at
+	r.questions[q.ID] = storedQuestion{
+		q:        ports.PendingQuestion{ID: q.ID, Kind: q.Kind, CreatedAt: at},
+		reminder: q, askedAt: &when,
+	}
+	return replaced, nil
+}
+
+// asked renders a stored reminder question as the reads return it.
+func (r *PendingQuestions) asked(s storedQuestion) ports.AskedReminderQuestion {
+	return ports.AskedReminderQuestion{ReminderQuestion: s.reminder, AskedAt: *s.askedAt}
+}
+
+// openWithin returns the unresolved reminder questions of the kinds keep
+// accepts whose window, judged from now, has not passed, most recently asked
+// first, then id.
+func (r *PendingQuestions) openWithin(now time.Time, keep func(ports.QuestionKind) bool) []ports.AskedReminderQuestion {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	var out []ports.AskedReminderQuestion
+	for _, s := range r.questions {
+		rules, ok := prospection.ReminderQuestionRules(string(s.q.Kind))
+		if !ok || s.resolvedAt != nil || !keep(s.q.Kind) {
+			continue
+		}
+		if now.After(s.askedAt.Add(rules.Window)) {
+			continue
+		}
+		out = append(out, r.asked(s))
+	}
+	sort.Slice(out, func(i, j int) bool {
+		if !out[i].AskedAt.Equal(out[j].AskedAt) {
+			return out[i].AskedAt.After(out[j].AskedAt)
+		}
+		return out[i].ID > out[j].ID
+	})
+	return out
+}
+
+// OpenReminderQuestion implements ports.PendingQuestionRepo: a pure read.
+func (r *PendingQuestions) OpenReminderQuestion(_ context.Context, now time.Time) (*ports.AskedReminderQuestion, error) {
+	open := r.openWithin(now, func(k ports.QuestionKind) bool { return k != ports.QuestionKindUndo })
+	if len(open) == 0 {
+		return nil, nil
+	}
+	return &open[0], nil
+}
+
+// OpenUndos implements ports.PendingQuestionRepo: a pure read.
+func (r *PendingQuestions) OpenUndos(_ context.Context, now time.Time) ([]ports.AskedReminderQuestion, error) {
+	return r.openWithin(now, func(k ports.QuestionKind) bool { return k == ports.QuestionKindUndo }), nil
+}
+
+// Resolve implements ports.PendingQuestionRepo.
+func (r *PendingQuestions) Resolve(_ context.Context, id string, resolution ports.QuestionResolution, at time.Time) error {
+	valid := false
+	for _, v := range ports.AllQuestionResolutions() {
+		valid = valid || v == resolution
+	}
+	if !valid {
+		return ports.ErrQuestionResolutionInvalid
+	}
+	return r.resolve(id, at, resolution)
+}
+
+// LatestOpenAskedAt implements ports.PendingQuestionRepo.
+func (r *PendingQuestions) LatestOpenAskedAt(_ context.Context) (*time.Time, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	var latest *time.Time
+	for _, s := range r.questions {
+		if s.resolvedAt != nil || s.askedAt == nil {
+			continue
+		}
+		if latest == nil || s.askedAt.After(*latest) {
+			when := *s.askedAt
+			latest = &when
+		}
+	}
+	return latest, nil
 }
 
 // resolve is Confirm/Reject/Expire's shared precondition: resolved_at IS
