@@ -277,11 +277,7 @@ func (r *PendingQuestions) OpenUndos(_ context.Context, now time.Time) ([]ports.
 
 // Resolve implements ports.PendingQuestionRepo.
 func (r *PendingQuestions) Resolve(_ context.Context, id string, resolution ports.QuestionResolution, at time.Time) error {
-	valid := false
-	for _, v := range ports.AllQuestionResolutions() {
-		valid = valid || v == resolution
-	}
-	if !valid {
+	if !resolution.Valid() {
 		return ports.ErrQuestionResolutionInvalid
 	}
 	return r.resolve(id, at, resolution)

@@ -308,12 +308,26 @@ const (
 	ActionCaptureTitleReminderRetexted    DecisionAction = "capture.title.reminder_retexted"
 	ActionCorrectionTitleReminderRetexted DecisionAction = "correction.title.reminder_retexted"
 	ActionTitleReminderRetexted           DecisionAction = "consolidate.title.reminder_retexted"
+
+	// The questions Nooma asks about a reminder, and the stop they serve
+	// (design-repeating D13). The store writes none of them: the caller that
+	// asks, answers or expires a question does, and the due scan writes
+	// ActionCheckQuestionExpired when a window passes. ActionCaptureReminderUnbound
+	// is a stop that found no reminder; ActionReminderStopped and
+	// ActionReminderRestored are a stop and its undo.
+	ActionCaptureQuestionAsked    DecisionAction = "capture.question.asked"
+	ActionCaptureQuestionAnswered DecisionAction = "capture.question.answered"
+	ActionCaptureQuestionExpired  DecisionAction = "capture.question.expired"
+	ActionCaptureReminderUnbound  DecisionAction = "capture.reminder.unbound"
+	ActionReminderStopped         DecisionAction = "reminder.stopped"
+	ActionReminderRestored        DecisionAction = "reminder.restored"
 )
 
 // AllDecisionActions returns a fresh slice holding every DecisionAction
-// vocabulary member (eighty-eight; repocontract's list holds the count), in
+// vocabulary member (ninety-four; repocontract's list holds the count), in
 // the order the constants above declare them. ActionCaptureVoiceTranscribed
-// is ADR-0062's, listed after ActionCaptureTimerCancelled. ActionCaptureTaskClosed is ADR-0040's, listed after
+// is ADR-0062's, listed after ActionCaptureTimerCancelled. The last six are
+// the reminder questions' (D13). ActionCaptureTaskClosed is ADR-0040's, listed after
 // ActionCaptureCheckInSnoozed, and ActionCaptureEventClosed ADR-0046's, after it. ActionCheckFocusUnavailable is m4c's, listed after
 // ActionCheckDigestHeld. ActionDeriveBeliefSkipped and
 // ActionDeriveRetiredEmbedFailed are m4e's, listed after
@@ -363,6 +377,8 @@ func AllDecisionActions() []DecisionAction {
 		ActionCaptureTitleNamed, ActionCorrectionTitleNamed,
 		ActionTitleNamed, ActionTitleUnnamed,
 		ActionCaptureTitleReminderRetexted, ActionCorrectionTitleReminderRetexted, ActionTitleReminderRetexted,
+		ActionCaptureQuestionAsked, ActionCaptureQuestionAnswered, ActionCaptureQuestionExpired,
+		ActionCaptureReminderUnbound, ActionReminderStopped, ActionReminderRestored,
 	}
 }
 

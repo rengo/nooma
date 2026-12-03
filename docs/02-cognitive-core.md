@@ -2679,6 +2679,15 @@ LOAD is cared for (observable), emotions are not interpreted. If forced to choos
   nothing else remembers it, and a row that cannot be written stops the delete. When the write lands and its row or its learning signal cannot be
   written, the act stands and is not reported as a failure: the mirror says which part is
   missing.
+- **A question about a reminder is recorded at each step** (ADR-0031, ADR-0033). Beside a
+  relation's there are three kinds, `remind_when` ("¿Cuándo querés que te avise?"),
+  `which_reminder` and `undo`, each with its own window (§13). At most one `remind_when` or
+  `which_reminder` is open at a time: asking one closes the one it replaces as `expired`, and the
+  asker writes that row, `capture.question.expired`. An undo has a slot asking never closes.
+  **Reading a question never closes it**: one past its window is not returned, because a dry run
+  and Today may not write (I27); a pass that may write expires it, `check.question.expired`. The
+  other rows: `capture.question.asked` and `.answered`; `reminder.stopped` and `.restored` for a
+  stop and its undo; `capture.reminder.unbound` for a stop that found no reminder.
 - **Pull**: everything is recorded and explorable in the activity UI.
 - **Push**: only the big or the uncertain is proactively mentioned (low confidence or
   high-impact decision). "Cautious to capture, selective to speak", applied to its own
